@@ -1,7 +1,7 @@
-import {localRequest} from './local-helper.mjs?v=5.1.0';
-import {serviceEndpoint} from './service-config.mjs?v=5.1.0';
-import {UserError,offsetDay} from './core.mjs?v=5.1.0';
-import {contractText,validateContractQuery} from './contracts-core.mjs?v=5.1.0';
+import {localRequest} from './local-helper.mjs?v=5.1.1';
+import {serviceEndpoint} from './service-config.mjs?v=5.1.1';
+import {UserError,offsetDay} from './core.mjs?v=5.1.1';
+import {contractText,validateContractQuery} from './contracts-core.mjs?v=5.1.1';
 export const LOFIN_REGIONS={'전국':'','서울':'11','부산':'26','대구':'27','인천':'28','광주':'29','대전':'30','울산':'31','세종':'32','경기':'41','강원':'42','충북':'43','충남':'44','전북':'45','전남':'46','경북':'47','경남':'48','제주':'49'};
 export const LOFIN_KINDS={'전체':'','공사':'1','용역':'2','물품':'3','외자':'4'};
 export function lofinChunks(start,end){

@@ -1,9 +1,9 @@
-import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.0';
-import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=5.1.0';
-import {REGIONS,KINDS,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=5.1.0';
-import {makeXlsx} from './xlsx.mjs?v=5.1.0';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.0';
-import {fetchLofinContracts} from './lofin-core.mjs?v=5.1.0';
+import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.1';
+import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=5.1.1';
+import {REGIONS,KINDS,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=5.1.1';
+import {makeXlsx} from './xlsx.mjs?v=5.1.1';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.1';
+import {fetchLofinContracts} from './lofin-core.mjs?v=5.1.1';
 await requirePortalSession('contracts');
 trackToolUsage('contracts');
 const $=id=>document.getElementById(id),PREFIX='saman.prespec.web.v2.',STORE='saman.contract.web.v1.cache';

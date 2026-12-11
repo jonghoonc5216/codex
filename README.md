@@ -1,6 +1,6 @@
 # 삼안 국토본부 입찰 업무도구
 
-[업무도구 열기](https://jonghoonc5216.github.io/codex/) · 웹 버전 5.1.0
+[업무도구 열기](https://jonghoonc5216.github.io/codex/) · 웹 버전 5.1.1
 
 ## 실행 위치
 
@@ -43,3 +43,5 @@ Node.js 24 이상에서 `npm test`, `npm run build`를 실행합니다. 정적 �
 PC 실행파일의 진입점은 `scripts/pc-helper-launcher.py`, 로컬 API는 `scripts/pc-helper.mjs`입니다. PyInstaller 단일 실행파일에 Node 24, PyMuPDF, tesserocr, olefile, openpyxl, pypdf, Pillow 및 한국어·영어 OCR 자료를 포함합니다. `SAMAN_PROCESSOR_COMMAND`로 묶인 Python 작업자를 호출합니다. 라이선스는 실행파일 내부에 함께 포함합니다.
 
 `main` 반영 시 GitHub Actions가 검증 후 같은 Pages 주소로 배포합니다. 기존 화면이 남으면 Ctrl+F5로 새로고침하세요.
+
+참여검토 목록은 접근번호 확인 후 처음 한 번 불러오고, 이후 재확인 버튼으로 갱신합니다. 10초 주기·화면 복귀·검토 창 저장 메시지로 자동 조회하지 않습니다. 완료된 검토는 완료 버튼과 참여 여부를 표시합니다. 회사 기준·회사실적은 등록 후 파일명과 추출 결과만 표시하며 원본·전체 본문 열람, 다시 읽기, 원본 다운로드는 서버에서도 차단합니다. 새 파일 등록과 결과 대조는 계속 사용할 수 있습니다.

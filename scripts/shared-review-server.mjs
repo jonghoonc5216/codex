@@ -1,6 +1,6 @@
 import {ReviewError,documentHash} from './review-store.mjs';
 import {ReferenceStore} from './reference-store.mjs';
-import {companyFilesData} from './reference-upload.mjs';
+import {companyFilesData,requireReferenceFilePrivacy} from './reference-upload.mjs';
 import {PROCESSED_TYPE,unpackProcessed,checkedDocument,checkedFacts,checkedExperience,analysisInput,checkedAnalysis,signature} from './processing-contract.mjs';
 export function createSharedReviewHandler({reviews,references=new ReferenceStore(reviews.owner,{localProcessingOnly:true})}){
  const refs=references;
@@ -9,19 +9,15 @@ export function createSharedReviewHandler({reviews,references=new ReferenceStore
  async function processed(req){if(req.headers['content-type']!==PROCESSED_TYPE)throw new ReviewError('팀원 PC에서 먼저 문서를 처리하세요. PC 실행 도구 연결이 필요합니다.');return unpackProcessed(await bytes(req));}
  function download(res,doc){res.writeHead(200,{'Content-Type':doc.mime||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(doc.name),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"});res.end(Buffer.from(doc.content));}
  return async(req,res,url,session,send)=>{
-  const base='/api/participation/reviews',path=url.pathname,actor=session.name;
+  const base='/api/participation/reviews',path=url.pathname,actor=session.name;requireReferenceFilePrivacy(path,req.method);
   if(path===base+'/reference'&&req.method==='GET'){send(200,refs.catalog());return;}
   if(path===base+'/reference/upload'&&req.method==='POST'){
    const kind=url.searchParams.get('kind'),revision=Number(url.searchParams.get('revision'));refs.expect(revision);const name=decodeURIComponent(String(req.headers['x-file-name']||'')),{processing,content}=await processed(req);refs.expect(revision);
    if(kind==='experience'){if(processing.sha256!==documentHash(content))throw new ReviewError('실적 원본과 PC 처리 결과가 일치하지 않습니다.');if(!/\.xlsx$/i.test(name))throw new ReviewError('XLSX 실적 파일을 선택하세요.');send(200,refs.publishFile('experience',{name:name.replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,180),content,data:checkedExperience(processing.data,content)},actor,revision));}
    else{if(!['engineering','credit','reputation'].includes(kind))throw new ReviewError('회사 자료 종류를 확인하세요.');const file=checkedDocument(content,processing,{name}),facts=checkedFacts(processing.facts),doc=refs.addCompanyDocument(file,kind,actor);refs.saveCompanyFacts(doc.id,facts);const data=companyFilesData(refs,doc.id,kind,{replace:url.searchParams.get('replace')!=='0'});send(200,refs.publishFile('company',{data},actor,revision));}return;
   }
-  if(path===base+'/reference/reprocess'&&req.method==='POST'){
-   const body=await json(req);refs.expect(body.revision);const doc=refs.companyDocument(body.documentId);if(!refs.active('company')?.data.documentIds.includes(doc.id))throw new ReviewError('현재 회사 자료를 다시 읽으세요.',409);const file=checkedDocument(Buffer.from(doc.content),body.processing,{name:doc.name}),facts=checkedFacts(body.processing.facts);refs.reprocessCompanyDocument(doc.id,file,actor);refs.saveCompanyFacts(doc.id,facts);send(200,refs.publishFile('company',{data:companyFilesData(refs,doc.id,doc.kind,{replace:false})},actor,body.revision));return;
-  }
-  const company=path.match(/^\/api\/participation\/reviews\/reference\/company-documents\/([a-f0-9-]{36})(?:\/(text|facts))?$/i);
-  if(company&&req.method==='GET'){const doc=refs.companyDocument(company[1]);if(company[2]==='text')send(200,{name:doc.name,status:doc.status,error:doc.error,sections:doc.sections});else if(company[2]==='facts')send(200,refs.companyFacts(doc.id));else download(res,doc);return;}
-  const reference=path.match(/^\/api\/participation\/reviews\/reference\/([a-f0-9-]{36})\/download$/i);if(reference&&req.method==='GET'){const ref=refs.get(reference[1]);if(!ref.content)throw new ReviewError('원본이 없습니다.',404);download(res,ref);return;}
+  const company=path.match(/^\/api\/participation\/reviews\/reference\/company-documents\/([a-f0-9-]{36})\/facts$/i);
+  if(company&&req.method==='GET'){send(200,refs.companyFacts(company[1]));return;}
   if(path===base+'/export-input'&&req.method==='POST'){const body=await json(req);if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>500)throw new ReviewError('내보낼 사업을 1~500개 선택하세요.');send(200,{snapshots:[...new Set(body.ids)].map(id=>reviews.get(id))});return;}
   const match=path.match(/^\/api\/participation\/reviews\/([a-f0-9-]{36})(?:\/(complete|documents|analysis-input|analyze-local|analyze-ai|experience-input|evaluate-experience)(?:\/([a-f0-9-]{36})(?:\/(text))?)?)?$/i);if(!match)throw new ReviewError('요청 주소를 확인하세요.',404);const [,id,action,documentId,text]=match;
   const decorate=value=>({...value,aiConfigured:false,processingLocation:'team-pc'});

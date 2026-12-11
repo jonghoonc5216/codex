@@ -1,8 +1,8 @@
-import {helperReady} from './local-helper.mjs?v=5.1.0';
-import {reviewRequest,saveDownload} from './review-api.mjs?v=5.1.0';
-import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.1.0';
-import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.1.0';
-import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.1.0';
+import {helperReady} from './local-helper.mjs?v=5.1.1';
+import {reviewRequest} from './review-api.mjs?v=5.1.1';
+import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.1.1';
+import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.1.1';
+import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.1.1';
 const $=id=>document.getElementById(id),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export function mountReviewReferences({run,saveChanges,getSnapshot,renderSnapshot,notify,message,compare}){
   const host=el('section',undefined,'panel reference-panel');host.innerHTML=`
@@ -24,19 +24,18 @@ export function mountReviewReferences({run,saveChanges,getSnapshot,renderSnapsho
   const collect=()=>({date:$('experience-date').value,years:$('experience-years').value,minYearsAgo:$('experience-min-years').value,minTotal:$('experience-total').value,minShare:$('experience-share').value,company:$('experience-company').value,sachek:$('experience-sachek').value,bunchaek:$('experience-bunchaek').value,requirements:[...$('experience-conditions').children].filter(row=>row.querySelector('[data-key="keywords"]').value.trim()).map(row=>Object.fromEntries([...row.querySelectorAll('[data-key]')].map(n=>[n.dataset.key,n.value])))});
   const criteriaDirty=()=>!!criteriaBaseline&&criteriaBaseline!==JSON.stringify(collect());
   const currentRef=kind=>catalog?.versions.find(r=>r.id===catalog.active[kind])||catalog?.versions.find(r=>r.kind===kind);
-  function documentAction(doc,action){void run(async()=>{if(action==='reprocess'){await saveChanges();await refresh();message('이미지 PDF를 로컬 OCR로 다시 읽고 있습니다. 잠시 기다려 주세요.');paintCatalog(await reviewRequest('reference/reprocess',{method:'POST',body:{documentId:doc.id,revision:catalog.revision}}));$('review-latest-references').checked=true;notify();await ensureComparison();message('파일을 다시 읽었습니다. 추출한 회사 기준과 대조 결과를 확인하세요.');return;}if(action==='download'){saveDownload(await reviewRequest('reference/company-documents/'+doc.id,{download:true}),doc.name);return;}const value=await reviewRequest('reference/company-documents/'+doc.id+'/text');$('document-text-title').textContent=doc.name;$('document-text-content').textContent=value.error||value.sections.map(s=>'['+s.label+(s.method==='ocr'?' · OCR '+s.confidence+'%'+(s.confidence<60?' · 인식률 낮음':''):'')+']\n'+s.text).join('\n\n');$('document-text-dialog').showModal();});}
   function paintFiles(){
     const company=currentRef('company'),experience=currentRef('experience');
     for(const kind of [...Object.keys(COMPANY_DOCUMENT_KINDS),'experience']){
       const list=$('company-files-'+kind);list.replaceChildren();
       if(kind==='experience'){
-        if(experience){const li=el('li');li.append(el('span',experience.name+' · '+experience.rowCount+'행 등록됨'));const button=el('button','원본 저장','button quiet');button.type='button';button.addEventListener('click',()=>void run(async()=>saveDownload(await reviewRequest('reference/'+experience.id+'/download',{download:true}),experience.name)));li.append(button);list.append(li);}else list.append(el('li','등록된 파일 없음','help'));
+        if(experience){const li=el('li');li.append(el('span',experience.name+' · '+experience.rowCount+'행 등록됨'));list.append(li);}else list.append(el('li','등록된 파일 없음','help'));
       }else{
         const docs=(company?.documents||[]).filter(d=>d.kind===kind);if(!docs.length)list.append(el('li','등록된 파일 없음','help'));
-        for(const doc of docs){const li=el('li');li.append(el('span',doc.name+' · '+(doc.status==='ready'?(doc.ocrPages?'OCR '+doc.ocrPages+'쪽 읽음':'텍스트 읽음'):doc.error||'본문 확인 필요')));for(const [action,label]of [['text','본문 확인'],['reprocess','다시 읽기'],['download','원본 저장']]){const button=el('button',label,'button quiet');button.type='button';button.addEventListener('click',()=>documentAction(doc,action));li.append(button);}const p=doc.facts?.profile||{},lines=[];if(kind==='engineering')lines.push('등록면허·업종: '+(p.licenses?p.licenses.replace(/\s+등$/,'')+' 등':'추출값 확인 필요'));if(kind==='credit')lines.push('기업신용평가 '+(p.creditRating||'등급 확인 필요'),...(p.creditValidUntil?['유효기간: '+(p.creditValidFrom?p.creditValidFrom+' ~ ':'')+p.creditValidUntil]:[]));if(kind==='reputation')lines.push('신인도: '+(p.reputation||'추출값 확인 필요'));li.append(el('strong',lines.join('\n'),'company-fact-summary'),el('small',doc.facts?.warning||'원문 확인이 필요합니다.','help'));list.append(li);}
+        for(const doc of docs){const li=el('li');li.append(el('span',doc.name+' · '+(doc.status==='ready'?(doc.ocrPages?'OCR '+doc.ocrPages+'쪽 읽음':'텍스트 읽음'):doc.error||'텍스트 추출 불가')));const p=doc.facts?.profile||{},lines=[];if(kind==='engineering')lines.push('등록면허·업종: '+(p.licenses?p.licenses.replace(/\s+등$/,'')+' 등':'추출값 확인 필요'));if(kind==='credit')lines.push('기업신용평가 '+(p.creditRating||'등급 확인 필요'),...(p.creditValidUntil?['유효기간: '+(p.creditValidFrom?p.creditValidFrom+' ~ ':'')+p.creditValidUntil]:[]));if(kind==='reputation')lines.push('신인도: '+(p.reputation||'추출값 확인 필요'));li.append(el('strong',lines.join('\n'),'company-fact-summary'),el('small',doc.facts?.warning||'원문 확인이 필요합니다.','help'));list.append(li);}
       }
     }
-    $('reference-current').textContent='파일을 선택하면 자동 등록됩니다. 다른 파일로 교체해도 이전 검토자료는 보관됩니다.';
+    $('reference-current').textContent='파일을 선택하면 자동 등록됩니다. 등록 후에는 원본·본문 열람, 다시 읽기, 다운로드를 제공하지 않습니다. 새 파일로 교체할 수 있습니다.';
   }
   function paintCatalog(value){const first=!catalog;catalog=value;const current=collect(),experience=currentRef('experience');options($('experience-company'),experience?.companies||[],'회사 구분 선택');for(const role of ['sachek','bunchaek'])options($('experience-'+role),experience?.technicians||[],'후보 미지정');if(!current.company&&experience?.companies.includes('삼안'))$('experience-company').value='삼안';if(!criteriaBaseline||(first&&!criteriaDirty()))seedCriteria(getSnapshot()?.data.experience?.criteria);else if(current.company!==$('experience-company').value&&current.requirements.length===0)criteriaBaseline=JSON.stringify(collect());paintFiles();paintComparisonStatus();}
   async function refresh(){paintCatalog(await reviewRequest('reference'));}

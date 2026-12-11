@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '5.1.0';
+export const VERSION = '5.1.1';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 export function noticeText(value) {

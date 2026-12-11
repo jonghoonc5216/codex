@@ -1,4 +1,4 @@
-import {UserError} from './core.mjs?v=5.1.0';
+import {UserError} from './core.mjs?v=5.1.1';
 export const COMMON_API_KEY='saman.public-data.api-key.v1';
 export const LEGACY_COMMON_API_KEY='saman.prespec.web.v2.api-key';
 export const LEGACY_API_KEYS=Object.freeze(['prespec','bids','plans.g2b','plans.lh','plans.kwater'].map(name=>LEGACY_COMMON_API_KEY+'.'+name));

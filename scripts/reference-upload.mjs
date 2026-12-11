@@ -16,3 +16,9 @@ export function companyFilesData(references,documentId,kind,{replace=true}={}){
   for(const key of Object.keys(COMPANY_PROFILE_FLAGS))profile[key]=false;
   return {profile,documentIds:ids,extraction,inputMode:'files'};
 }
+
+// 회사 공통 파일은 등록 후 추출 결과만 사용하며 원본·전체 본문은 내보내지 않는다.
+export function requireReferenceFilePrivacy(path,method){
+  const base='/api/participation/reviews/reference';
+  if((method==='POST'&&path===base+'/reprocess')||(method==='GET'&&(/^\/api\/participation\/reviews\/reference\/company-documents\/[a-f0-9-]{36}(?:\/text)?$/i.test(path)||/^\/api\/participation\/reviews\/reference\/[a-f0-9-]{36}\/download$/i.test(path))))throw new ReviewError('등록한 회사 파일은 본문 열람·다시 읽기·원본 저장을 제공하지 않습니다. 변경할 때는 새 파일을 등록하세요.',403);
+}
