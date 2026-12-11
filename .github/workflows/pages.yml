@@ -17,9 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Verify behavior
-        run: node --test tests/*.test.mjs
+        run: node scripts/test-web.mjs
       - name: Build public files
         run: node scripts/build.mjs
       - uses: actions/configure-pages@v5

@@ -9,3 +9,9 @@ tests/output/
 .DS_Store
 __pycache__/
 *.pyc
+
+.local-data/
+.local-preview/
+.local-release/
+__pycache__/
+*.pyc

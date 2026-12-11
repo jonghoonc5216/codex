@@ -33,13 +33,13 @@ window.fetch=async(resource,options)=>{
  }else{document.documentElement.dataset.qaMainCalls=String(++mainCalls);items=${JSON.stringify(raw)};}
  return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
 };
-await import('/app.mjs?v=4.1.1');`;
+await import('/app.mjs?v=4.5.2-local.1');`;
 http.createServer(async(req,res)=>{
   try{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';res.setHeader('Cache-Control','no-store');
     if(name==='__qa.mjs'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup);return;}
     if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
-    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=4.1.1"','src="/__qa.mjs"');
+    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=4.5.2-local.1"','src="/__qa.mjs"');
     res.setHeader('Content-Type',types[extname(name)]);res.end(data);
   }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4177,'127.0.0.1',()=>console.log('Bid QA: http://127.0.0.1:4177/#bids (61 saved / 54 eligible synthetic notices)'));

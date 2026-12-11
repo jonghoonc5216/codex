@@ -1,0 +1,6 @@
+/* Chrome/Edge mask access codes without classifying them as saved passwords. */
+input.private-masked{-webkit-text-security:disc}
+input[data-private-input]::placeholder{-webkit-text-security:none;letter-spacing:normal}
+.api-key-actions{display:flex;align-items:center;gap:12px;margin:9px 0}
+.api-key-actions .button{min-height:32px;padding:5px 10px;font-size:.78rem}
+input[data-private-input][readonly]{cursor:default}

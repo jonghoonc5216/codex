@@ -1,4 +1,4 @@
-import {UserError,clean,parseDate} from './core.mjs?v=4.1.1';
+import {UserError,clean,parseDate} from './core.mjs?v=5.0.0';
 export const CONTRACT_SEARCH_URL='https://www.g2b.go.kr/fi/fiu/fiua/UntySrch/srchCtrtSttus.do';
 export const LOFIN_URL='https://www.lofin365.go.kr/portal/LF3120302.do';
 export const REGIONS=['전국','서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];
@@ -43,7 +43,7 @@ export function validateContractQuery(input){
   if(result.keyword.length>100||result.exclude.length>300)throw new UserError('키워드 길이를 확인하세요.');
   for(const day of [result.start,result.end])if(typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day)throw new UserError('시작일과 종료일을 확인하세요.');
   if(result.end<result.start)throw new UserError('종료일은 시작일 이후여야 합니다.');
-  if(!REGIONS.includes(result.region)||!(result.kind in KINDS))throw new UserError('지역과 구분을 확인하세요.');
+  if(!REGIONS.includes(result.region)||!Object.hasOwn(KINDS,result.kind))throw new UserError('지역과 구분을 확인하세요.');
   return result;
 }
 export function contractRequest(query,page){return {dlSrchParamM:{currentPage:String(page),recordCountPerPage:'100',untySrchSeCd:'',srchSeCd:'',bizNm:query.keyword,bizNo:'',mindCd:'',mindNm:'',prcmMaagSeCd:'',bizYmdDiv:'',bizYmd:'',startBizYmd:query.start.replaceAll('-',''),endBizYmd:query.end.replaceAll('-',''),pbancInstUntyGrpNo:'',pbancInstUntyGrpNm:'',dmstUntyGrpNo:'',dmstUntyGrpNm:'',prcmBsneAreaCd:KINDS[query.kind],frcpYn:query.kind==='외자'?'Y':'N',laseYn:'N',rsrvYn:'N',ctrtTyCd:'',bidCtrtMthdCd:''},paginationInfo:{pageType:'P',currentPage:page}};}

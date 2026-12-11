@@ -5,7 +5,7 @@ export const PORTAL_LOGS='saman.portal.v1.encrypted-usage';
 export const SESSION_HOURS=12;
 export const REMEMBER_HOURS=30*24;
 export const ACTIONS=new Set(['login','logout','open','recheck','year-search','contract-search','export']);
-export const TOOL_IDS=new Set(['portal','prespec','bids','contracts']);
+export const TOOL_IDS=new Set(['portal','prespec','bids','plans','participation','contracts']);
 export function toBase64(bytes){const data=new Uint8Array(bytes);let text='';for(let start=0;start<data.length;start+=32768)text+=String.fromCharCode(...data.subarray(start,start+32768));return btoa(text);}
 export const fromBase64=value=>Uint8Array.from(atob(value),letter=>letter.charCodeAt(0));
 export function displayName(value){

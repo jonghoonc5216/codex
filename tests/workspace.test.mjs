@@ -7,8 +7,8 @@ import {alertStoreKey,TOOLS} from '../tools.mjs';
 import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths,contractText,restoreContractRows} from '../contracts-core.mjs';
 const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8')),config=validateConfig(defaults,defaults);
 const now=new Date('2026-12-01T05:00:00Z');
-test('three tools have separate entry screens and bid/prespec histories do not collide',()=>{
-  assert.deepEqual(TOOLS.map(t=>t.id),['prespec','bids','contracts']);
+test('five tools retain their menu order and alert histories do not collide',()=>{
+  assert.deepEqual(TOOLS.map(t=>t.id),['prespec','bids','plans','participation','contracts']);
   assert.notEqual(alertStoreKey('bids'),alertStoreKey('prespec'));
   assert.equal(alertStoreKey('prespec'),'saman.prespec.web.v2.state');
 });

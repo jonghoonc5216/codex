@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {DOCUMENT_FORMATS,DOCUMENT_ACCEPT,documentFormat} from '../document-formats.mjs';
+import {extractDocument} from '../scripts/review-documents.mjs';
+import {hwpDocument,zipDocument} from './review-fixtures.mjs';
+test('file-picker accept list includes Hancom templates and is shared by all three document inputs',async()=>{assert.equal(documentFormat('박달재.HWT').parser,'.hwp');assert.equal(documentFormat('제안요청서.hwtx').parser,'.hwpx');assert.equal(documentFormat('불러오기.hwt.exe'),undefined);const html=await readFile(new URL('../review.html',import.meta.url),'utf8');for(const kind of ['task','rfp','notice']){assert.ok(html.includes('data-drop-kind="'+kind+'"'));assert.ok(html.includes('data-kind="'+kind+'" accept="'+DOCUMENT_ACCEPT+'" multiple'));}assert.equal(new Set(DOCUMENT_FORMATS.map(format=>format.extension)).size,DOCUMENT_FORMATS.length);});
+test('HWT and HWTX preserve original names and bytes while using the matching document parser',async()=>{const text='입찰참가자격\n건설엔지니어링업 등록 업체\n유사용역 실적은 정원 기본계획 수립 용역을 인정합니다.';for(const [name,content]of [['박달재.HWT',hwpDocument(text)],['제안요청서.hwtx',zipDocument('Contents/section0.xml','<section><p><t>'+text+'</t></p></section>')]]){const file=await extractDocument(content,{name,kind:'task'});assert.equal(file.status,'ready',file.error);assert.equal(file.name,name);assert.deepEqual(file.content,content);assert.ok(file.sections[0].text.includes('건설엔지니어링'));}await assert.rejects(extractDocument(Buffer.from(text),{name:'위장.hwt',kind:'notice'}),/확장자/);});

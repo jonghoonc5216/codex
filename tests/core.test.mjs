@@ -62,7 +62,7 @@ test('raw and encoded alternate keys are sent to the official endpoint without d
   }
 });
 test('pagination, includes, excludes, minimum budget, and endpoint deduplication',async()=>{
-  let calls=0;const result=await fetchRecords(config,'synthetic-test-key',initialState(),{now,fetchImpl:async()=>{calls++;return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{totalCount:1000,items:calls===1?[{bfSpecRgstNo:'1',prdctClsfcNoNm:'공원 설계',asignBdgtAmt:60000000},{bfSpecRgstNo:'2',prdctClsfcNoNm:'공원 감리',asignBdgtAmt:60000000},{bfSpecRgstNo:'3',prdctClsfcNoNm:'공원 용역',asignBdgtAmt:10000000}]:[{bfSpecRgstNo:'4',prdctClsfcNoNm:'조경 설계',asignBdgtAmt:80000000}]}}}));}});
+  let calls=0;const result=await fetchRecords(config,'synthetic-test-key',initialState(),{now,fetchImpl:async()=>{calls++;return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{totalCount:4,items:calls===1?[{bfSpecRgstNo:'1',prdctClsfcNoNm:'공원 설계',asignBdgtAmt:60000000},{bfSpecRgstNo:'2',prdctClsfcNoNm:'공원 감리',asignBdgtAmt:60000000},{bfSpecRgstNo:'3',prdctClsfcNoNm:'공원 용역',asignBdgtAmt:10000000}]:[{bfSpecRgstNo:'4',prdctClsfcNoNm:'조경 설계',asignBdgtAmt:80000000}]}}}));}});
   assert.equal(calls,2);assert.deepEqual(result.map(r=>r.number),['1','4']);
 });
 test('business schedule uses Korea time and manual queries need not use this gate',()=>{

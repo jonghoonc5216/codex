@@ -40,7 +40,7 @@ window.fetch=async(resource,options)=>{
  }
  return actualFetch(resource,options);
 };
-await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=4.1.1');
+await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=4.5.2-local.1');
 `;}
 http.createServer(async(req,res)=>{
  try{
@@ -48,7 +48,7 @@ http.createServer(async(req,res)=>{
   if(name.startsWith('__qa/')){const tool=name.slice(5).replace('.mjs','');if(!['prespec','bids','contracts'].includes(tool))throw new Error();res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup(tool));return;}
   if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
   let contents=await readFile(resolve(root,name));
-  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=4.1.1"`,`src="/__qa/${tool}.mjs"`);}
+  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=4.5.2-local.1"`,`src="/__qa/${tool}.mjs"`);}
   res.setHeader('Content-Type',types[extname(name)]);res.end(contents);
  }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4176,'127.0.0.1',()=>console.log('Local QA: http://127.0.0.1:4176 (synthetic program data)'));

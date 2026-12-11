@@ -1,8 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "salt": "nKADXPrVhf3eknniN3OQtw==",
   "iterations": 100000,
-  "verifier": "D1Dv7tcwWKuqIwF5S5D2+BJZQgqR7afvgL9nnPO5FiA=",
+  "verifier": "/CNm+a8GJ4A3wgpaLyH2qBErpsCUwQH7199VHDlEgIs=",
   "apiUrl": "",
   "provider": "google-apps-script"
 }

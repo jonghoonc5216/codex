@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {serviceBase,serviceEndpoint,hasWorkspaceBackend} from '../service-config.mjs';
+test('Pages has no server endpoints until a separate HTTPS service is explicitly configured',()=>{
+ const before=globalThis.location;try{globalThis.location={hostname:'jonghoonc5216.github.io'};assert.equal(hasWorkspaceBackend({backendBaseUrl:'',sameOrigin:false}),false);assert.throws(()=>serviceEndpoint('/api/participation/records',{backendBaseUrl:'',sameOrigin:false}),/서버 연결/);assert.equal(serviceEndpoint('/api/participation/records',{backendBaseUrl:'https://backend.example/saman/',sameOrigin:false}),'https://backend.example/saman/api/participation/records');assert.equal(serviceEndpoint('/api/plans/query',{backendBaseUrl:'',sameOrigin:true}),'/api/plans/query');}finally{globalThis.location=before;}
+});
+test('service routing rejects embedded credentials and insecure remote addresses',()=>{for(const url of ['http://backend.example','https://user:secret@backend.example','https://backend.example/?token=secret'])assert.throws(()=>serviceBase({backendBaseUrl:url}));assert.throws(()=>serviceEndpoint('/../../config',{sameOrigin:true}));});

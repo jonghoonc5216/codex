@@ -1,11 +1,31 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '4.1.1';
+export const VERSION = '5.0.0';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+export function noticeText(value) {
+  let text=String(value??'');
+  const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+  for(let pass=0;pass<6;pass++){
+    const decoded=text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(entity,code)=>{
+      if(code[0]!=='#')return entities[code.toLowerCase()];
+      const point=code[1].toLowerCase()==='x'?parseInt(code.slice(2),16):Number(code.slice(1));
+      return point>0&&point<=0x10ffff&&!(point>=0xd800&&point<=0xdfff)?String.fromCodePoint(point):'\ufffd';
+    });
+    if(decoded===text)break;
+    text=decoded;
+  }
+  return clean(text.replace(/<\/?(?:b|strong|em|mark|span)\b[^>]*>/gi,''));
+}
+export const noticeSearchText=value=>noticeText(value).normalize('NFKC').toLocaleLowerCase('ko-KR').replace(/[\s\u200b-\u200d\u2060\ufeff]+/gu,'');
 const pick = (item, ...keys) => clean(keys.map(k => item[k]).find(v => v !== undefined && v !== null && v !== ''));
 export const kstDay = (now = new Date()) => new Date(+now + 9 * 3600000).toISOString().slice(0, 10);
 export const offsetDay = (day, days) => new Date(Date.parse(day + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+// Only a successful query in this open page can be reused. This keeps no extra
+// copy of the notices or credentials in persistent storage.
+export function canReuseQuery(completed,signature,successAt,now=Date.now()){
+  return !!completed&&completed.signature===signature&&!!successAt&&completed.successAt===successAt&&Number.isFinite(completed.at)&&now>=completed.at&&now-completed.at<60000;
+}
 export function parseDate(value) {
   const d = clean(value).replace(/\D/g, '');
   if (d.length < 8) return '';
@@ -31,7 +51,7 @@ export function parseBudgetInput(value) {
   return amount;
 }
 export function normalize(item) {
-  const title = pick(item, 'prdctClsfcNoNm', 'specNm', 'bidNtceNm', '사업명');
+  const title = noticeText(pick(item, 'prdctClsfcNoNm', 'specNm', 'bidNtceNm', '사업명'));
   const organization = pick(item, 'dminsttNm', 'rlDminsttNm', 'demandInsttNm', '수요기관');
   const number = pick(item, 'bfSpecRgstNo', 'bfSpecRegNo', 'preSpecRgstNo', 'preSpecRegNo', 'preSpecNo', '사전규격등록번호');
   const date = parseDate(pick(item, 'bfSpecRgstDt', 'rgstDt', 'rlsDt', 'registDt', '공고일시', '진행일자'));
@@ -42,14 +62,20 @@ export function normalize(item) {
     budget: amount && Number.isFinite(Number(amount)) ? Math.floor(Number(amount)) : null, date,
     deadline: parseDate(pick(item, 'opninRgstClseDt', 'opninRgstClseDttm', 'opninRgstEndDt', 'opninRgstClseDate', 'opinionRgstClseDt', 'opinionRegistClseDt', '의견등록 마감일시')) };
 }
-export function matches(r, c) {
-  const compactTitle=String(r.title||'').replace(/\s+/g,'');
-  return !!r.title && (r.budget === null || r.budget >= c.min_budget_amount)
-    && (!c.search_keywords.length || c.search_keywords.some(k => r.title.includes(k)))
-    && !c.exclude_keywords.some(k => compactTitle.includes(k.replace(/\s+/g,'')))
-    && (!c.business_categories.length || c.business_categories.some(k => r.category.includes(k)));
+export function noticeMatcher(c) {
+  const terms=values=>values.flatMap(parseKeywords).map(noticeSearchText).filter(Boolean);
+  const include=terms(c.search_keywords),exclude=terms(c.exclude_keywords);
+  return r=>{
+    const title=noticeSearchText(r.title);
+    return !!title && (r.budget === null || r.budget >= c.min_budget_amount)
+      && (!include.length || include.some(term=>title.includes(term)))
+      && !exclude.some(term=>title.includes(term))
+      && (!c.business_categories.length || c.business_categories.some(k=>String(r.category||'').includes(k)));
+  };
 }
-export const parseKeywords=value=>String(value??'').split(/[,，;\r\n]+/).map(v=>v.trim()).filter(Boolean);
+export const matches=(record,config)=>noticeMatcher(config)(record);
+export const filterNoticeRecords=(records,config)=>records.filter(noticeMatcher(config));
+export const parseKeywords=value=>String(value??'').split(/[,，;；、\r\n]+/).map(v=>v.replace(/[\u200b-\u200d\u2060\ufeff]/gu,'').trim()).filter(Boolean);
 export const initialState = () => ({ version: 2, records: {}, events: [], known_keys: [], initial_sync_pending: true, last_success_at: null, last_query_count: 0, failures: 0, last_error: '' });
 export function validState(value) {
   return value && value.version === 2 && value.records && typeof value.records === 'object' && !Array.isArray(value.records)
@@ -135,9 +161,10 @@ export async function fetchRecords(c, key, state, { fetchImpl = fetch, now = new
   let decoded;
   try { decoded = decodeURIComponent(key.trim()); } catch { throw new UserError('인증키의 형식을 확인하세요.', 'KEY_FORMAT'); }
   const today = kstDay(now), last = state.last_success_at ? kstDay(new Date(state.last_success_at)) : today;
-  const start = offsetDay(last > today ? today : last, -3), all = new Map(); let requests = 0;
+  const start = offsetDay(last > today ? today : last, -3), all = new Map(),accept=noticeMatcher(c); let requests = 0;
   for (let day = start; day <= today; day = offsetDay(day, 15)) {
     const end = offsetDay(day,14) > today ? today : offsetDay(day,14);
+    let received=0;
     for (let page = 1; ; page++) {
       if (page > 1000) throw new UserError('조회 결과가 너무 많습니다. 조회 이력을 점검하세요.');
       const url = new URL(API_URL);
@@ -149,8 +176,9 @@ export async function fetchRecords(c, key, state, { fetchImpl = fetch, now = new
       let raw;
       try { raw = await response.text(); } catch { throw new UserError('API 응답을 받지 못했습니다. 다시 조회하세요.', 'API_CONNECTION'); }
       const { items, total } = parseResponse(raw, response.status);
-      for (const item of items) { const r = normalize(item); if (matches(r,c)) all.set(r.id,r); }
-      if (!items.length || page * 999 >= total) break;
+      for (const item of items) { const r = normalize(item); if (accept(r)) all.set(r.id,r); }
+      received+=items.length;
+      if (!items.length || received >= total) break;
     }
   }
   return [...all.values()];

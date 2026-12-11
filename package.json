@@ -1,8 +1,15 @@
 {
   "name": "saman-prespec-web",
-  "version": "4.1.1",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "scripts": { "start": "node scripts/preview.mjs", "build": "node scripts/build.mjs", "test": "node --test tests/*.test.mjs" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node scripts/preview.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test-web.mjs",
+    "test:desktop": "node --test tests/*.test.mjs"
+  }
 }
