@@ -1,7 +1,8 @@
-import {reviewRequest,saveDownload} from './review-api.mjs?v=5.0.0';
-import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.0.0';
-import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.0.0';
-import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.0.0';
+import {helperReady} from './local-helper.mjs?v=5.1.0';
+import {reviewRequest,saveDownload} from './review-api.mjs?v=5.1.0';
+import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.1.0';
+import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.1.0';
+import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.1.0';
 const $=id=>document.getElementById(id),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export function mountReviewReferences({run,saveChanges,getSnapshot,renderSnapshot,notify,message,compare}){
   const host=el('section',undefined,'panel reference-panel');host.innerHTML=`
@@ -62,7 +63,7 @@ export function mountReviewReferences({run,saveChanges,getSnapshot,renderSnapsho
     $('company-experience-status').textContent=!active?'① 회사실적 엑셀을 등록하세요.':!canCompare()?'② 대조할 공고서·제안요청서를 위에 첨부하세요.':snapshot?.data.completedAt?'완료된 검토입니다. 다시 실행하면 완료를 해제하고 새 결과를 저장합니다.':result?.reference?.id!==active?'최신 회사실적을 대조하려면 실적 대조 실행을 누르세요.':result?.count===null?'조건 확인이 필요합니다. 아래 대기 사유를 확인하세요.':'등록한 엑셀의 조건 일치 후보와 행 근거를 아래에 표시합니다.';
   }
   async function ensureComparison({force=false}={}){
-    paintComparisonStatus();const snapshot=getSnapshot();if(!catalog?.active.experience){if(force)throw new Error('회사실적 엑셀 파일을 먼저 등록하세요.');return false;}
+    paintComparisonStatus();if(!force&&!helperReady())return false;const snapshot=getSnapshot();if(!catalog?.active.experience){if(force)throw new Error('회사실적 엑셀 파일을 먼저 등록하세요.');return false;}
     if(!canCompare()){if(force){message('위의 공고서·제안요청서 칸에 대조할 문서를 첨부한 다음 실적 대조 실행을 누르세요.',true);document.getElementById('document-inputs')?.scrollIntoView?.({block:'center',behavior:'smooth'});}return false;}
     if(!force&&snapshot.data.completedAt)return false;
     const stale=!snapshot.data.companyExperience||snapshot.data.companyExperience.reference?.id!==catalog.active.experience||snapshot.data.companyReference?.id!==catalog.active.company||snapshot.stale;

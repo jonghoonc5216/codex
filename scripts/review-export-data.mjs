@@ -1,0 +1,2 @@
+import {summaryFields} from '../review-core.mjs';import {experienceSummary} from '../experience-core.mjs';
+export function exportRows(snapshots){return snapshots.map(s=>{const row=summaryFields(s.project,s),date=new Date(row.date);return {row,month:Number.isFinite(date.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(date):'날짜 미제공',experienceText:row.experience?['similarServices','sachek','bunchaek'].map(scope=>experienceSummary(row.experience,scope)).filter(Boolean).join('\n\n'):''};});}

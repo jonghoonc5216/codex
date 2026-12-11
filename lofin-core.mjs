@@ -1,6 +1,7 @@
-import {serviceEndpoint} from './service-config.mjs?v=5.0.0';
-import {UserError,offsetDay} from './core.mjs?v=5.0.0';
-import {contractText,validateContractQuery} from './contracts-core.mjs?v=5.0.0';
+import {localRequest} from './local-helper.mjs?v=5.1.0';
+import {serviceEndpoint} from './service-config.mjs?v=5.1.0';
+import {UserError,offsetDay} from './core.mjs?v=5.1.0';
+import {contractText,validateContractQuery} from './contracts-core.mjs?v=5.1.0';
 export const LOFIN_REGIONS={'전국':'','서울':'11','부산':'26','대구':'27','인천':'28','광주':'29','대전':'30','울산':'31','세종':'32','경기':'41','강원':'42','충북':'43','충남':'44','전북':'45','전남':'46','경북':'47','경남':'48','제주':'49'};
 export const LOFIN_KINDS={'전체':'','공사':'1','용역':'2','물품':'3','외자':'4'};
 export function lofinChunks(start,end){
@@ -27,7 +28,7 @@ export function normalizeLofin(item){
 }
 export async function fetchLofinContracts(input,{fetchImpl=fetch,signal,progress=()=>{}}={}){
   const query=validateContractQuery(input);progress({page:0,pages:lofinChunks(query.start,query.end).length});
-  const endpoint=serviceEndpoint('/api/lofin/contracts');let response;try{response=await fetchImpl(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Saman-Local':'1'},body:JSON.stringify(query),signal,cache:'no-store',credentials:'omit'});}catch{throw new UserError(signal?.aborted?'계약검색을 취소했습니다.':'지방재정365 조회 연결에 실패했습니다. 서버 연결 상태를 확인하세요.');}
+  let response;try{if(fetchImpl===globalThis.fetch){return await localRequest('/api/lofin/contracts',{body:query,signal});}response=await fetchImpl('/api/lofin/contracts',{method:'POST',headers:{'Content-Type':'application/json','X-Saman-Local':'1'},body:JSON.stringify(query),signal,cache:'no-store',credentials:'omit'});}catch(error){if(error instanceof UserError)throw error;throw new UserError(signal?.aborted?'계약검색을 취소했습니다.':'지방재정365 조회 연결에 실패했습니다. 서버 연결 상태를 확인하세요.');}
   if([404,405].includes(response.status))throw new UserError('지방재정365 목록 조회에는 중계 서버 연결이 필요합니다. 현재 서버 연결 상태를 확인하세요.');
   let result;try{result=await response.json();}catch{throw new UserError('지방재정365 목록 조회에는 중계 서버 연결이 필요합니다. 현재 서버 연결 상태를 확인하세요.');}
   if(!response.ok||!Array.isArray(result.rows))throw new UserError(result.error||'지방재정365 조회에 실패했습니다.');return result;

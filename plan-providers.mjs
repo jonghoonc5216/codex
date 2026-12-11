@@ -1,6 +1,7 @@
-import {serviceEndpoint} from './service-config.mjs?v=5.0.0';
-import {UserError,noticeText,noticeSearchText,noticeMatcher,parseDate,parseResponse} from './core.mjs?v=5.0.0';
-import {PORTAL_SESSION} from './portal-core.mjs?v=5.0.0';
+import {localRequest} from './local-helper.mjs?v=5.1.0';
+import {serviceEndpoint} from './service-config.mjs?v=5.1.0';
+import {UserError,noticeText,noticeSearchText,noticeMatcher,parseDate,parseResponse} from './core.mjs?v=5.1.0';
+import {PORTAL_SESSION} from './portal-core.mjs?v=5.1.0';
 export const PLAN_PROVIDERS=Object.freeze([
   {id:'g2b',label:'나라장터'},
   {id:'lh',label:'LH공사'},
@@ -64,15 +65,15 @@ export async function fetchPublicPlanRecords(config,key,forecast,{fetchImpl=fetc
   if(!key.trim())throw new UserError('설정에서 선택 기관의 API 인증키를 입력하세요.','KEY_MISSING');
   const accept=noticeMatcher(config),all=new Map(),months=[];
   for(let month=forecast.start;month<=forecast.end;){months.push(month);const [y,m]=month.split('-').map(Number);month=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7);}
-  const endpoint=serviceEndpoint('/api/plans/query');const chunks=provider==='lh'?[forecast.start]:months;let requests=0,index=0;
+  const chunks=provider==='lh'?[forecast.start]:months;let requests=0,index=0;
   for(const month of chunks){index++;let received=0;
     for(let page=1;;page++){
       if(signal?.aborted)throw new UserError('발주계획 조회를 취소했습니다.','CANCELLED');
       if(++requests>400)throw new UserError('기관 조회량이 많아 완료하지 못했습니다. 잠시 후 다시 시도하세요.','QUERY_LIMIT');
       if(requests>1&&pauseMs)await new Promise(resolve=>setTimeout(resolve,pauseMs));
       progress({requests,page,index,ranges:chunks.length,full:true});let response,data;
-      try{response=await fetchImpl(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Saman-Local':'1','X-Saman-Session':globalThis.sessionStorage?.getItem(PORTAL_SESSION)||''},credentials:'same-origin',referrerPolicy:'no-referrer',cache:'no-store',body:JSON.stringify({provider,key:key.trim(),start:forecast.start,end:forecast.end,month,page}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(40000)]):AbortSignal.timeout(40000)});data=await response.json();}
-      catch{throw new UserError(signal?.aborted?'발주계획 조회를 취소했습니다.':'기관 조회 서버에 연결하지 못했습니다. 업무 서버 실행 상태를 확인하세요.',signal?.aborted?'CANCELLED':'API_CONNECTION');}
+      try{if(fetchImpl===globalThis.fetch){data=await localRequest('/api/plans/query',{body:{provider,key:key.trim(),start:forecast.start,end:forecast.end,month,page},signal});response={ok:true};}else{response=await fetchImpl('/api/plans/query',{method:'POST',headers:{'Content-Type':'application/json','X-Saman-Local':'1','X-Saman-Session':globalThis.sessionStorage?.getItem(PORTAL_SESSION)||''},credentials:'same-origin',referrerPolicy:'no-referrer',cache:'no-store',body:JSON.stringify({provider,key:key.trim(),start:forecast.start,end:forecast.end,month,page}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(40000)]):AbortSignal.timeout(40000)});data=await response.json();}}
+      catch(error){if(error instanceof UserError)throw error;throw new UserError(signal?.aborted?'발주계획 조회를 취소했습니다.':'기관 조회 서버에 연결하지 못했습니다. 업무 서버 실행 상태를 확인하세요.',signal?.aborted?'CANCELLED':'API_CONNECTION');}
       if(!response.ok)throw new UserError(data.error||'기관 조회 서버를 확인하세요.','API_RELAY');
       const parsed=parsePublicPlanResponse(data.raw,data.status,provider);
       for(const item of parsed.items){const row=normalizePublicPlan(item,provider);if(row&&row.title&&row.planMonth>=forecast.start&&row.planMonth<=forecast.end&&accept(row))all.set(row.id,row);}

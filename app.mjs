@@ -1,20 +1,21 @@
-import {hasWorkspaceBackend,SERVICE_REQUIRED} from './service-config.mjs?v=5.0.0';
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.0.0';
-import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.0.0';
-import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.0.0';
-import {initCommonSettings} from './settings.mjs?v=5.0.0';
-import { makeXlsx } from './xlsx.mjs?v=5.0.0';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.0.0';
-import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.0.0';
-import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.0.0';
-import {initBidSearch} from './bid-search.mjs?v=5.0.0';
-import {alertStoreKey} from './tools.mjs?v=5.0.0';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.0.0';
-import {addParticipation} from './participation-api.mjs?v=5.0.0';
-import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.0.0';
-import './private-inputs.mjs?v=5.0.0';
+import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.0';
+import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.1.0';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.1.0';
+import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.1.0';
+import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.1.0';
+import {initCommonSettings} from './settings.mjs?v=5.1.0';
+import { makeXlsx } from './xlsx.mjs?v=5.1.0';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.1.0';
+import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.1.0';
+import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.1.0';
+import {initBidSearch} from './bid-search.mjs?v=5.1.0';
+import {alertStoreKey} from './tools.mjs?v=5.1.0';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.0';
+import {addParticipation} from './participation-api.mjs?v=5.1.0';
+import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.1.0';
+import './private-inputs.mjs?v=5.1.0';
 
-await requirePortalSession(document.documentElement.dataset.tool);
+await requirePortalSession(document.documentElement.dataset.tool);await loadSharedService();
 trackToolUsage(document.documentElement.dataset.tool);
 
 const $ = id => document.getElementById(id);
@@ -45,17 +46,17 @@ function loadJson(name, fallback) {
 }
 const PLAN_PREF='saman.plans.web.v1.preferences';
 const planPreferences=()=>{const current=kstDay().slice(0,7);if(!$('plan-start-month').value)$('plan-start-month').value=current;return {startMonth:$('plan-start-month').value,months:3,provider:planSource,hidePublished:planSource==='g2b'&&$('plan-unpublished').checked};};
+if(IS_PLAN)mountHelperPanel(document.querySelector('main'));
 const queryConfig=()=>IS_PLAN?{...config,plan_provider:planSource,plan_start_month:planPreferences().startMonth,plan_months:3}:config;
 if(IS_PLAN){
   const saved=loadJson(PLAN_PREF,{}),current=kstDay().slice(0,7),upper=offsetMonth(current,36),lower=offsetMonth(current,-12);
-  planSource=!hasWorkspaceBackend()&&saved.provider&&saved.provider!=='g2b'?'g2b':planProvider(saved.provider).id;STORE=planStateKey(planSource);
+  planSource=planProvider(saved.provider).id;STORE=planStateKey(planSource);
   $('plan-start-month').min=lower;$('plan-start-month').max=upper;
   $('plan-start-month').value=/^\d{4}-(0[1-9]|1[012])$/.test(saved.startMonth||'')&&saved.startMonth>=lower&&saved.startMonth<=upper?saved.startMonth:current;
   $('plan-unpublished').checked=saved.hidePublished===true;
   for(const provider of PLAN_PROVIDERS){const button=el('button','button quiet',provider.label);button.type='button';button.dataset.planProvider=provider.id;button.addEventListener('click',()=>selectPlanProvider(provider.id));$('plan-providers').append(button);}
 }
 function selectPlanProvider(id){
-  if(id!=='g2b'&&!hasWorkspaceBackend()){status('LH공사·수자원공사 조회는 서버 연결 후 사용할 수 있습니다. 나라장터 발주계획은 바로 조회할 수 있습니다.',true);toast('기관 조회 서버 연결이 필요합니다.');return;}
   if(busy||reviewBusy||id===planSource)return;
   planSource=planProvider(id).id;STORE=planStateKey(planSource);config=readConfig();apiKey=readApiKey();
   completedQuery=null;selected.clear();pendingNoticeIds.clear();$('new-notice-dialog').close();filter='all';query='';$('search-input').value='';lastAttempt=Date.now();
@@ -149,7 +150,7 @@ function render() {
   else if(IS_BID){const range=bidRecentRange();$('retention-text').textContent=`공고 일시 기준 최근 7일 전체 · ${range.start} ~ ${range.end} · 입찰마감 공고도 포함`;}else $('retention-text').textContent=`리스트 보관기간은 ${config.retention_weeks===1?'일주일':config.retention_weeks+'주('+config.retention_weeks*7+'일)'}로 설정됨. 필요에 따라 사용자에 따라 변경가능`;
 }
 function markRead(ids) { try { const chosen=new Set(ids);mutate(next=>{for(const e of next.events)if(chosen.has(e.key))e.read=true;return next;}); }catch(e){toast(e.message);} }
-function openDetail(r) { if(!r.number){toast('공고 번호가 없습니다.');return;} const opened=window.open(recordLink(r),'_blank','noopener,noreferrer');void opened;markRead([r.id]);navigator.clipboard?.writeText(IS_PLAN&&r.officialNumber===false?r.title:r.number).then(()=>toast(IS_PLAN&&r.officialNumber===false?'사업명을 복사했습니다. 기관의 발주계획에서 검색에 사용하세요.':'공고 번호를 복사했습니다. 홈페이지에서 상세 화면이 열리지 않으면 검색에 사용하세요.')).catch(()=>{}); }
+function openDetail(r) { if(IS_PLAN&&planSource==='lh'){void openLocalView({kind:'lh',title:r.title,month:r.planMonth}).catch(e=>toast(e.message));return;} if(!r.number){toast('공고 번호가 없습니다.');return;} const opened=window.open(recordLink(r),'_blank','noopener,noreferrer');void opened;markRead([r.id]);navigator.clipboard?.writeText(IS_PLAN&&r.officialNumber===false?r.title:r.number).then(()=>toast(IS_PLAN&&r.officialNumber===false?'사업명을 복사했습니다. 기관의 발주계획에서 검색에 사용하세요.':'공고 번호를 복사했습니다. 홈페이지에서 상세 화면이 열리지 않으면 검색에 사용하세요.')).catch(()=>{}); }
 function beep() { if(!config.notification.sound)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();if(audio.state!=='running')return;const osc=audio.createOscillator(),gain=audio.createGain();osc.connect(gain);gain.connect(audio.destination);osc.frequency.value=740;gain.gain.setValueAtTime(.07,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.28);osc.start();osc.stop(audio.currentTime+.3);}catch{} }
 function showNewNoticeAlarm(ids) {
   for (const id of ids) if (state.records[id]) pendingNoticeIds.add(id);

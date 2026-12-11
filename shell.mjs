@@ -1,6 +1,6 @@
-import './private-inputs.mjs?v=5.0.0';
-import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=5.0.0';
-import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=5.0.0';
+import './private-inputs.mjs?v=5.1.0';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=5.1.0';
+import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=5.1.0';
 const frames=new Map(),readyFrames=new Set();let active='';let pending=null,pendingSettings=false;
 let session=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');

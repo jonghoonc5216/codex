@@ -15,3 +15,5 @@ __pycache__/
 .local-release/
 __pycache__/
 *.pyc
+
+.shared-data/

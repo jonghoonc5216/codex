@@ -1,4 +1,4 @@
-export const WORKSPACE_VERSION='5.0.0';
+export const WORKSPACE_VERSION='5.1.0';
 export const TOOLS=[
   {id:'prespec',name:'나라장터 사전규격',short:'사전규격',file:'prespec.html'},
   {id:'bids',name:'나라장터 입찰공고',short:'입찰공고',file:'bids.html'},

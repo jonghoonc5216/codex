@@ -19,7 +19,7 @@ def pdf_sections(raw):
     if engine is None:
      try:
       import tesserocr
-      data=Path(__file__).resolve().parent.parent/'.local-preview/ocr-data'
+      data=Path(os.environ['SAMAN_OCR_DATA']) if os.environ.get('SAMAN_OCR_DATA') else Path(__file__).resolve().parent.parent/'.local-preview/ocr-data'
       engine=tesserocr.PyTessBaseAPI(path=os.path.relpath(data),lang='kor+eng',oem=tesserocr.OEM.LSTM_ONLY,psm=tesserocr.PSM.AUTO)
      except Exception as e:raise ValueError('한국어 OCR 실행 파일을 찾을 수 없습니다. 시험판 OCR 실행 환경을 확인하세요.') from e
     # A4 기준 240dpi. 비정상적으로 큰 페이지의 메모리 사용량은 제한한다.

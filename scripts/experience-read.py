@@ -1,6 +1,7 @@
 """팀원 WorkbookData의 고정 열/조경 2단 헤더를 읽는다. 원본은 수정하지 않는다."""
 import sys, io, json, zipfile, datetime, math, re
 import openpyxl
+sys.stdout.reconfigure(encoding='utf-8')
 
 def text(v): return str(v).strip() if v is not None else ''
 def numeric(v):

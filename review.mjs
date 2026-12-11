@@ -1,15 +1,16 @@
-import {hasWorkspaceBackend,SERVICE_REQUIRED} from './service-config.mjs?v=5.0.0';
-import {mountReviewSelections} from './review-selections.mjs?v=5.0.0';
-import {mountReviewReferences} from './review-reference.mjs?v=5.0.0';
-import {setPrivateMask} from './private-inputs.mjs?v=5.0.0';
-import {requirePortalSession} from './portal.mjs?v=5.0.0';
-import {REVIEW_FIELDS,DOCUMENT_KINDS,normalizeReviewAiKey,effectiveReview,reviewStatus} from './review-core.mjs?v=5.0.0';
-import {reviewRequest,saveDownload,REVIEW_TOKEN} from './review-api.mjs?v=5.0.0';
-import {unlockParticipation} from './participation-api.mjs?v=5.0.0';
-import {PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.0.0';
-import {formatAnnouncementDate} from './core.mjs?v=5.0.0';
-import {DOCUMENT_ACCEPT,DOCUMENT_FORMAT_HELP,documentFormat} from './document-formats.mjs?v=5.0.0';
-await requirePortalSession('participation');
+import {mountHelperPanel} from './local-helper.mjs?v=5.1.0';
+import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.1.0';
+import {mountReviewSelections} from './review-selections.mjs?v=5.1.0';
+import {mountReviewReferences} from './review-reference.mjs?v=5.1.0';
+import {setPrivateMask} from './private-inputs.mjs?v=5.1.0';
+import {requirePortalSession} from './portal.mjs?v=5.1.0';
+import {REVIEW_FIELDS,DOCUMENT_KINDS,normalizeReviewAiKey,effectiveReview,reviewStatus} from './review-core.mjs?v=5.1.0';
+import {reviewRequest,saveDownload,REVIEW_TOKEN} from './review-api.mjs?v=5.1.0';
+import {unlockParticipation} from './participation-api.mjs?v=5.1.0';
+import {PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.1.0';
+import {formatAnnouncementDate} from './core.mjs?v=5.1.0';
+import {DOCUMENT_ACCEPT,DOCUMENT_FORMAT_HELP,documentFormat} from './document-formats.mjs?v=5.1.0';
+await requirePortalSession('participation');await loadSharedService();
 const $=id=>document.getElementById(id),id=new URL(location.href).searchParams.get('project'),money=new Intl.NumberFormat('ko-KR'),AI_KEY='saman.review.ai-key.v1';
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 let references,sourceSelections;
@@ -19,7 +20,7 @@ function values(){return {fields:Object.fromEntries([...Object.keys(REVIEW_FIELD
 const dirty=()=>!!baseline&&JSON.stringify(values())!==JSON.stringify(baseline);
 function patch(){const now=values(),overrides={};for(const [key,value]of Object.entries(now.fields))if(value!==baseline.fields[key]||restored)overrides[key]=value;return {...(Object.keys(overrides).length?{overrides}:{}),...(now.confirmation!==baseline.confirmation?{confirmation:now.confirmation}:{})};}
 function notify(){if(window.opener)window.opener.postMessage({type:'saman:review-updated',project:id},location.origin);}
-function error(error){message(error.message,true);if(error.code==='PARTICIPATION_LOCKED'){locked=true;$('review-locked').hidden=false;$('review-editor').hidden=true;sessionStorage.removeItem(REVIEW_TOKEN);}if(error.code==='REVIEW_CONFLICT')$('review-reload').classList.add('orange');}
+function error(error){if(error.code==='PC_HELPER_REQUIRED')window.dispatchEvent(new CustomEvent('saman:pc-helper-required'));message(error.message,true);if(error.code==='PARTICIPATION_LOCKED'){locked=true;$('review-locked').hidden=false;$('review-editor').hidden=true;sessionStorage.removeItem(REVIEW_TOKEN);}if(error.code==='REVIEW_CONFLICT')$('review-reload').classList.add('orange');}
 const reviewActions={
   save:{button:'review-save',status:'review-save-status',title:'검토 저장',pending:'저장 중…'},
   complete:{button:'review-complete',status:'review-save-status',title:'검토 완료',pending:'완료 처리 중…'},
@@ -118,5 +119,6 @@ window.addEventListener('beforeunload',event=>{if(hasUnsaved()){event.preventDef
 setInterval(()=>{if(busy||document.hidden||!snapshot||locked)return;void reviewRequest(id).then(value=>{if(value.version===snapshot.version)return;if(hasUnsaved())message('다른 사용자가 검토를 수정했습니다. 현재 입력은 유지됩니다. 다시 불러와 확인하세요.',true);else{render(value);message('다른 사용자의 변경내용을 반영했습니다.');}}).catch(error);},10000);
 references=mountReviewReferences({run:task,saveChanges,getSnapshot:()=>snapshot,renderSnapshot:render,notify,message,compare});
 sourceSelections=mountReviewSelections({run:task,getSnapshot:()=>snapshot,message});
+mountHelperPanel($('review-editor'));window.addEventListener('saman:pc-helper-ready',()=>{if(!busy&&snapshot)void task(()=>references.ensureComparison());});
 const hasUnsaved=()=>dirty()||references.dirty()||sourceSelections.dirty();
 await task(load);

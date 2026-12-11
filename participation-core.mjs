@@ -1,7 +1,7 @@
-import {verifyAccessCode} from './portal-core.mjs?v=5.0.0';
-import {UserError,noticeText,noticeSearchText,detailUrl} from './core.mjs?v=5.0.0';
-import {bidDetailUrl} from './bids.mjs?v=5.0.0';
-import {planDetailUrl} from './plans.mjs?v=5.0.0';
+import {verifyAccessCode} from './portal-core.mjs?v=5.1.0';
+import {UserError,noticeText,noticeSearchText,detailUrl} from './core.mjs?v=5.1.0';
+import {bidDetailUrl} from './bids.mjs?v=5.1.0';
+import {planDetailUrl} from './plans.mjs?v=5.1.0';
 const ACCESS={"salt": "aChGA4UUbJP4E9UYA6EGkg==", "iterations": 100000, "verifier": "E+UzHRkLzdDLQZ/Niy7gb9PjBUT/HDTbw9k+ss8sw04="};
 export const verifyParticipationCode=async code=>!!await verifyAccessCode(code,ACCESS);
 export const PARTICIPATION_SOURCES=Object.freeze({prespec:'사전규격',bids:'입찰공고',plans:'발주계획'});
