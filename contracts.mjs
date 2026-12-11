@@ -1,5 +1,4 @@
 import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.0';
-import {hasWorkspaceBackend,serviceEndpoint} from './service-config.mjs?v=5.1.0';
 import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=5.1.0';
 import {REGIONS,KINDS,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=5.1.0';
 import {makeXlsx} from './xlsx.mjs?v=5.1.0';

@@ -74,7 +74,7 @@ test('forged portal proofs and expired review tokens cannot expose shared data',
   }finally{store.close();}
 });
 test('all three source screens have participation selection controls and duplicate alerts',async()=>{
-  for(const name of ['prespec','bids','plans']){const html=await readFile(new URL('../'+name+'.html',import.meta.url),'utf8');assert.ok(html.includes('id="participation-add"'));assert.ok(html.includes('참여검토는 공동 검토 서버 연결 후 사용할 수 있습니다.'));assert.ok(html.includes('id="participation-duplicate-dialog"'));}
+  for(const name of ['prespec','bids','plans']){const html=await readFile(new URL('../'+name+'.html',import.meta.url),'utf8');assert.ok(html.includes('id="participation-add"'));assert.ok(html.includes('참여검토는 목록에서 체크하세요.'));assert.ok(html.includes('id="participation-duplicate-dialog"'));}
 });
 test('Korean business names survive UTF-8 characters split across HTTP data chunks',async()=>{
   const store=new ParticipationStore(':memory:'),handler=createParticipationHandler({store,portalConfig}),alice=await session('최종훈');try{
