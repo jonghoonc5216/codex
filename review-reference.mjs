@@ -1,8 +1,8 @@
-import {helperReady} from './local-helper.mjs?v=5.1.1';
-import {reviewRequest} from './review-api.mjs?v=5.1.1';
-import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.1.1';
-import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.1.1';
-import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.1.1';
+import {helperReady} from './local-helper.mjs?v=5.1.2';
+import {reviewRequest} from './review-api.mjs?v=5.1.2';
+import {EXPERIENCE_SCOPES,experienceSummary} from './experience-core.mjs?v=5.1.2';
+import {COMPANY_DOCUMENT_KINDS} from './company-core.mjs?v=5.1.2';
+import {DOCUMENT_ACCEPT,documentFormat} from './document-formats.mjs?v=5.1.2';
 const $=id=>document.getElementById(id),el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export function mountReviewReferences({run,saveChanges,getSnapshot,renderSnapshot,notify,message,compare}){
   const host=el('section',undefined,'panel reference-panel');host.innerHTML=`

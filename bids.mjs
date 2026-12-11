@@ -1,4 +1,4 @@
-import {UserError,clean,parseDate,noticeMatcher,filterNoticeRecords,noticeText,noticeSearchText,kstDay,offsetDay,parseResponse,prune} from './core.mjs?v=5.1.1';
+import {UserError,clean,parseDate,noticeMatcher,filterNoticeRecords,noticeText,noticeSearchText,kstDay,offsetDay,parseResponse,prune} from './core.mjs?v=5.1.2';
 export const BID_API_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02';
 export const BID_SEARCH_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02';
 export const BID_GUIDE='https://www.data.go.kr/data/15129394/openapi.do';

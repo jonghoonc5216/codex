@@ -1,6 +1,6 @@
-import {UserError,kstDay,formatAnnouncementDate} from './core.mjs?v=5.1.1';
-import {fetchBidYear,bidPeriodQuery,bidDetailUrl,bidYearFilters,visibleBidRecords} from './bids.mjs?v=5.1.1';
-import {makeXlsx} from './xlsx.mjs?v=5.1.1';
+import {UserError,kstDay,formatAnnouncementDate} from './core.mjs?v=5.1.2';
+import {fetchBidYear,bidPeriodQuery,bidDetailUrl,bidYearFilters,visibleBidRecords} from './bids.mjs?v=5.1.2';
+import {makeXlsx} from './xlsx.mjs?v=5.1.2';
 
 export function initBidSearch({getConfig,getKey,requestKey}){
   const $=id=>document.getElementById(id),dialog=$('bid-history-dialog'),money=new Intl.NumberFormat('ko-KR');

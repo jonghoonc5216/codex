@@ -40,7 +40,7 @@ const publicPlanHandler=createPublicPlanHandler({portalConfig:settings,requestIm
  return {status:200,raw:JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}})};
 }});
 let reviewRequestGate=null;
-let failPlanHttp=false,failKeyAuth=false;const sentApiKeys=[];
+let failPlanHttp=false,failKeyAuth=false;const sentApiKeys=[],sentPrespecRanges=[];
 globalThis.fetch=async(input,options={})=>{
  const url=new URL(String(input),'http://127.0.0.1:4174/');
  if(url.pathname==='/health'&&url.port==='4186')return new Response(JSON.stringify({app:'saman-pc-helper',protocol:1,version:'5.1.0'}));
@@ -66,6 +66,7 @@ globalThis.fetch=async(input,options={})=>{
   return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
  }
  if(url.hostname==='apis.data.go.kr'){
+  if(url.pathname.includes('HrcspSsstndrdInfoService'))sentPrespecRanges.push({start:url.searchParams.get('inqryBgnDt'),end:url.searchParams.get('inqryEndDt')});
   sentApiKeys.push(url.searchParams.get('serviceKey'));if(failKeyAuth)return new Response(JSON.stringify({OpenAPI_ServiceResponse:{cmmMsgHeader:{returnReasonCode:'30'}}}),{status:403});
   const compact=day.replaceAll('-',''),items=url.searchParams.get('inqryBgnDt').slice(0,8)<=compact&&url.searchParams.get('inqryEndDt').slice(0,8)>=compact?(url.pathname.includes('HrcspSsstndrdInfoService')?titles.map((title,i)=>({bfSpecRgstNo:'UI'+i,prdctClsfcNoNm:title,rgstDt:day+' 09:00:00',asignBdgtAmt:70000000})):rawBids):[];
   return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
@@ -119,11 +120,12 @@ if(tool==='prespec'){
  $('exclude-add').value='소방';$('exclude-add').dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));assert.ok($('exclude-keywords').value.endsWith(', 소방'));assert.equal($('settings-dialog').open,true);$('settings-form').dispatchEvent(new window.Event('submit',{cancelable:true}));
  const keys=await import(new URL('api-keys.mjs',root)),slot=keys.COMMON_API_KEY,stateSlot=(await import(new URL('tools.mjs',root))).alertStoreKey('prespec');
  const setKey=(key,now)=>keys.saveCredentialForm({slot,value:key,remember:true,baseline:keys.readCredential({slot}),explicit:true,now});
- setKey('synthetic-new-credential-A',Date.now());$('check-button').click();await wait(()=>!$('check-button').disabled);assert.equal(sentApiKeys.at(-1),'synthetic-new-credential-A');
- setKey('synthetic-new-credential-B',Date.now()+1);$('check-button').click();await wait(()=>!$('check-button').disabled);assert.equal(sentApiKeys.at(-1),'synthetic-new-credential-B');
+ setKey('synthetic-new-credential-A',Date.now());$('check-button').click();await wait(()=>!$('check-button').disabled);assert.equal(sentApiKeys.at(-1),'synthetic-new-credential-A');assert.equal(typeof JSON.parse(localStorage.getItem(stateSlot)).prespec_query,'string');assert.equal(sentPrespecRanges.at(-1).start,core.offsetDay(day,-6).replaceAll('-','')+'0000');
+ setKey('synthetic-new-credential-B',Date.now()+1);$('check-button').click();await wait(()=>!$('check-button').disabled);assert.equal(sentApiKeys.at(-1),'synthetic-new-credential-B');assert.equal(sentPrespecRanges.at(-1).start,core.offsetDay(day,-3).replaceAll('-','')+'0000');
  $('settings-button').click();assert.ok($('api-key-status').textContent.includes('공통 키'));setKey('synthetic-new-credential-C',Date.now()+2);$('settings-form').dispatchEvent(new window.Event('submit',{cancelable:true}));assert.equal(keys.readCredential({slot}).key,'synthetic-new-credential-C');assert.equal(sessionStorage.getItem(keys.LEGACY_COMMON_API_KEY),'synthetic-ui-key');
- const before=JSON.parse(localStorage.getItem(stateSlot));failKeyAuth=true;$('check-button').click();await wait(()=>!$('check-button').disabled);assert.ok($('query-status').textContent.includes('API_30'));const failed=JSON.parse(localStorage.getItem(stateSlot));assert.deepEqual(failed.records,before.records);assert.deepEqual(failed.events,before.events);assert.equal(failed.last_success_at,before.last_success_at);assert.ok(failed.last_error_at);
+ const before=JSON.parse(localStorage.getItem(stateSlot));failKeyAuth=true;$('check-button').click();await wait(()=>!$('check-button').disabled);assert.ok($('query-status').textContent.includes('API_30'));const failed=JSON.parse(localStorage.getItem(stateSlot));assert.deepEqual(failed.records,before.records);assert.deepEqual(failed.events,before.events);assert.equal(failed.last_success_at,before.last_success_at);assert.equal(failed.prespec_query,before.prespec_query);assert.ok(failed.last_error_at);
  failKeyAuth=false;setKey('synthetic-new-credential-D',Date.now()+3);$('check-button').click();await wait(()=>!$('check-button').disabled);assert.equal(sentApiKeys.at(-1),'synthetic-new-credential-D');assert.equal(JSON.parse(localStorage.getItem(stateSlot)).last_error,'');assert.equal($('record-rows').children.length,1);
+ const previousSignature=JSON.parse(localStorage.getItem(stateSlot)).prespec_query,currentConfig=JSON.parse(localStorage.getItem('saman.prespec.web.v2.config'));localStorage.setItem('saman.prespec.web.v2.config',JSON.stringify({...currentConfig,exclude_keywords:[...currentConfig.exclude_keywords,'검증용 제외단어']}));window.dispatchEvent(new window.StorageEvent('storage',{key:'saman.prespec.web.v2.config'}));$('check-button').click();await wait(()=>!$('check-button').disabled);assert.notEqual(JSON.parse(localStorage.getItem(stateSlot)).prespec_query,previousSignature);assert.equal(sentPrespecRanges.at(-1).start,core.offsetDay(day,-6).replaceAll('-','')+'0000');
 }
 if(tool==='bids'){
  const updated=JSON.parse(localStorage.getItem('saman.prespec.web.v2.config'));localStorage.setItem('saman.prespec.web.v2.config',JSON.stringify({...updated,search_keywords:['공원']}));window.dispatchEvent(new window.MessageEvent('message',{origin:location.origin,source:window.parent,data:{type:'saman:refresh-preferences'}}));assert.ok($('record-rows').textContent.includes('공원 계획'));

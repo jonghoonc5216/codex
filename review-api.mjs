@@ -1,7 +1,7 @@
-import {localRequest,processedFile} from './local-helper.mjs?v=5.1.1';
-import {sharedEndpoint} from './service-config.mjs?v=5.1.1';
-import {PORTAL_SESSION} from './portal-core.mjs?v=5.1.1';
-import {UserError} from './core.mjs?v=5.1.1';
+import {localRequest,processedFile} from './local-helper.mjs?v=5.1.2';
+import {sharedEndpoint} from './service-config.mjs?v=5.1.2';
+import {PORTAL_SESSION} from './portal-core.mjs?v=5.1.2';
+import {UserError} from './core.mjs?v=5.1.2';
 export const REVIEW_TOKEN='saman.participation.review-token';
 async function sharedRequest(path,{method='GET',body,file,token=sessionStorage.getItem(REVIEW_TOKEN)||'',name,download=false,fetchImpl=fetch}={}){
   const endpoint=await sharedEndpoint('/api/participation/reviews/'+path);let response;try{response=await fetchImpl(endpoint,{method,headers:{'X-Saman-Local':'1','X-Saman-Session':sessionStorage.getItem(PORTAL_SESSION)||'','X-Participation-Token':token,...(file?{'Content-Type':file.type==='application/vnd.saman.pc-processed'?file.type:'application/octet-stream','X-File-Name':encodeURIComponent(name||file.name)}:body?{'Content-Type':'application/json'}:{})},...(file?{body:file}:body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(download?190000:150000)});}catch{throw new UserError('검토 서버에 연결하지 못했거나 시간이 초과되었습니다. 다시 불러오기로 저장 상태를 확인하세요.');}

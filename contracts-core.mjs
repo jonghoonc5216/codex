@@ -1,4 +1,4 @@
-import {UserError,clean,parseDate} from './core.mjs?v=5.1.1';
+import {UserError,clean,parseDate} from './core.mjs?v=5.1.2';
 export const CONTRACT_SEARCH_URL='https://www.g2b.go.kr/fi/fiu/fiua/UntySrch/srchCtrtSttus.do';
 export const LOFIN_URL='https://www.lofin365.go.kr/portal/LF3120302.do';
 export const REGIONS=['전국','서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];

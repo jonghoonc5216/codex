@@ -1,4 +1,4 @@
-import {parseKeywords,noticeSearchText,migrateConfig,validateConfig} from './core.mjs?v=5.1.1';
+import {parseKeywords,noticeSearchText,migrateConfig,validateConfig} from './core.mjs?v=5.1.2';
 export const CONFIG_KEY='saman.prespec.web.v2.config';
 export const PUBLIC_DATA_SERVICES=Object.freeze([
   {id:'prespec',label:'사전규격정보',url:'https://www.data.go.kr/data/15129437/openapi.do'},

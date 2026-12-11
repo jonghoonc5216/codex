@@ -1,19 +1,19 @@
-import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.1';
-import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.1.1';
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.1.1';
-import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.1.1';
-import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.1.1';
-import {initCommonSettings} from './settings.mjs?v=5.1.1';
-import { makeXlsx } from './xlsx.mjs?v=5.1.1';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.1.1';
-import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.1.1';
-import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.1.1';
-import {initBidSearch} from './bid-search.mjs?v=5.1.1';
-import {alertStoreKey} from './tools.mjs?v=5.1.1';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.1';
-import {addParticipation} from './participation-api.mjs?v=5.1.1';
-import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.1.1';
-import './private-inputs.mjs?v=5.1.1';
+import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.2';
+import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.1.2';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.1.2';
+import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.1.2';
+import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.1.2';
+import {initCommonSettings} from './settings.mjs?v=5.1.2';
+import { makeXlsx } from './xlsx.mjs?v=5.1.2';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.1.2';
+import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.1.2';
+import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.1.2';
+import {initBidSearch} from './bid-search.mjs?v=5.1.2';
+import {alertStoreKey} from './tools.mjs?v=5.1.2';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.2';
+import {addParticipation} from './participation-api.mjs?v=5.1.2';
+import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.1.2';
+import './private-inputs.mjs?v=5.1.2';
 
 await requirePortalSession(document.documentElement.dataset.tool);await loadSharedService();
 trackToolUsage(document.documentElement.dataset.tool);
@@ -178,11 +178,12 @@ async function performCheck({ includeExisting = false, forceFull = false } = {})
     }
     completedQuery=null;
     if(IS_PLAN)planController=new AbortController();
-    const records=await (IS_PLAN?fetchPlanRecords:IS_BID?fetchBidRecords:fetchRecords)(fetchedConfig,apiKey,latestState(),{forceFull,signal:planController?.signal,progress:({requests,page,index,ranges,full})=>status(IS_PLAN?`발주예정 자료 ${full?'전체 대조':'신규 확인'} 중 · 게시기간 ${index}/${ranges} · 요청 ${requests}회 · ${page}페이지`:`나라장터 조회 중 · 요청 ${requests}회 · ${page}페이지`,'loading')});
+    const records=await (IS_PLAN?fetchPlanRecords:IS_BID?fetchBidRecords:fetchRecords)(fetchedConfig,apiKey,latestState(),{forceFull:forceFull||(!IS_PLAN&&!IS_BID&&includeExisting),signal:planController?.signal,progress:({requests,page,index,ranges,full,start,queryEnd})=>status(IS_PLAN?`발주예정 자료 ${full?'전체 대조':'신규 확인'} 중 · 게시기간 ${index}/${ranges} · 요청 ${requests}회 · ${page}페이지`:IS_BID?`나라장터 조회 중 · 요청 ${requests}회 · ${page}페이지`:`사전규격 ${full?'보관기간 전체 조회':'최근 자료 조회'} · ${start} ~ ${queryEnd} · 요청 ${requests}회 · ${page}페이지`,'loading')});
     config=readConfig();
     const currentRecords=IS_BID?visibleBidRecords(records,config,{recentDays:7}):filterNoticeRecords(records,config);
-    const result=IS_PLAN?mergePlans(latestState(),currentRecords,new Date(),{includeExisting,coverage:records.coverage}):merge(latestState(),currentRecords,retentionWeeks(),new Date(),{includeExisting});
+    const result=IS_PLAN?mergePlans(latestState(),currentRecords,new Date(),{includeExisting,coverage:records.coverage}):merge(latestState(),currentRecords,retentionWeeks(),new Date(),{includeExisting,backfill:!IS_BID&&records.coverage?.full===true});
     if(IS_PLAN){result.state.plan_query=planQuerySignature(fetchedConfig);if(records.coverage?.queryMode)result.state.plan_query_mode=records.coverage.queryMode;}
+    if(!IS_PLAN&&!IS_BID)result.state.prespec_query=records.coverage.signature;
     commit(pruneCurrent(result.state));
     completedQuery={signature,successAt:result.state.last_success_at,at:Date.now()};
     const visibleIds=new Set(activeRecords().map(r=>r.id)),newVisibleKeys=result.newKeys.filter(id=>visibleIds.has(id));

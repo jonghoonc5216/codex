@@ -1,5 +1,5 @@
-import {UserError,noticeText} from './core.mjs?v=5.1.1';
-import {companyProfile,companyProfilePatch} from './company-core.mjs?v=5.1.1';
+import {UserError,noticeText} from './core.mjs?v=5.1.2';
+import {companyProfile,companyProfilePatch} from './company-core.mjs?v=5.1.2';
 export const REVIEW_FIELDS=Object.freeze({sachek:'사책',bunchaek:'분책',qualifications:'참가자격',similarServices:'유사용역',jointVenture:'공동도급',previousWork:'전차',result:'검토결과'});
 export const REVIEW_DECISIONS=Object.freeze({pending:'검토 대기',eligible:'참가 가능(조건 확인)',ineligible:'참가 불가',needs_confirmation:'추가 확인 필요'});
 export const DOCUMENT_KINDS=Object.freeze({notice:'공고서',task:'과업지시서',rfp:'제안요청서'});

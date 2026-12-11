@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '5.1.1';
+export const VERSION = '5.1.2';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 export function noticeText(value) {
@@ -90,14 +90,16 @@ export function prune(state, weeks, now = new Date()) {
   result.records = Object.fromEntries(Object.entries(result.records).filter(([id]) => active.has(id)));
   return result;
 }
-export function merge(state, incoming, weeks, now = new Date(), { includeExisting = false } = {}) {
+export function merge(state, incoming, weeks, now = new Date(), { includeExisting = false, backfill = false } = {}) {
   const result = prune(state, weeks, now), known = new Set(result.known_keys), active = new Set(result.events.map(e => e.key));
   const baseline = !!result.initial_sync_pending, silent = baseline || includeExisting, newKeys=[]; let added = 0, loaded = 0;
   for (const r of incoming) {
     // Existing IDs stay hidden after deletion/expiry unless the user explicitly reloads them.
     if (!active.has(r.id) && (!known.has(r.id) || silent)) {
-      result.events.push({ key: r.id, detected_at: now.toISOString(), read: silent });
-      active.add(r.id); loaded++; if (!silent) { added++; newKeys.push(r.id); }
+      const posted=Date.parse(r.date),previous=Date.parse(state.last_success_at);
+      const quiet=silent||(backfill&&(!Number.isFinite(posted)||!Number.isFinite(previous)||posted<=previous));
+      result.events.push({ key: r.id, detected_at: now.toISOString(), read: quiet });
+      active.add(r.id); loaded++; if (!quiet) { added++; newKeys.push(r.id); }
     }
     known.add(r.id); if (active.has(r.id)) result.records[r.id] = r;
   }
@@ -156,31 +158,45 @@ export function parseResponse(raw, status = 200) {
   if (typeof items === 'string') items = []; if (!Array.isArray(items)) items = [items];
   return { items: items.filter(v => v && typeof v === 'object'), total: Number(body.totalCount || 0) };
 }
-export async function fetchRecords(c, key, state, { fetchImpl = fetch, now = new Date(), progress = () => {}, signal } = {}) {
+export function prespecFetchWindow(config,state,now=new Date(),forceFull=false){
+  const weeks=config.retention_weeks??1;
+  if(!Number.isInteger(weeks)||weeks<1||weeks>520)throw new UserError('보관기간은 1~520주로 설정하세요.');
+  const end=kstDay(now),earliest=offsetDay(end,1-weeks*7),last=Date.parse(state.last_success_at);
+  // 인증키·알림 설정은 저장된 검색조건의 식별값에 포함하지 않는다.
+  const signature=JSON.stringify([1,weeks,config.search_keywords,config.exclude_keywords,config.min_budget_amount,config.business_categories]);
+  const full=forceFull||state.initial_sync_pending===true||!Number.isFinite(last)||last>+now||state.prespec_query!==signature;
+  const start=full?earliest:[earliest,offsetDay(kstDay(new Date(last)),-3)].sort().at(-1);
+  return {start,end,full,signature};
+}
+export async function fetchRecords(c, key, state, { fetchImpl = fetch, now = new Date(), progress = () => {}, signal, forceFull = false, pauseMs = 150 } = {}) {
   if (!key.trim()) throw new UserError('설정에서 공공데이터포털 API 인증키를 입력하세요.', 'KEY_MISSING');
   let decoded;
   try { decoded = decodeURIComponent(key.trim()); } catch { throw new UserError('인증키의 형식을 확인하세요.', 'KEY_FORMAT'); }
-  const today = kstDay(now), last = state.last_success_at ? kstDay(new Date(state.last_success_at)) : today;
-  const start = offsetDay(last > today ? today : last, -3), all = new Map(),accept=noticeMatcher(c); let requests = 0;
+  const range=prespecFetchWindow(c,state,now,forceFull),{start,end:today}=range;
+  const all = new Map(),accept=noticeMatcher(c); let requests = 0;
   for (let day = start; day <= today; day = offsetDay(day, 15)) {
     const end = offsetDay(day,14) > today ? today : offsetDay(day,14);
     let received=0;
     for (let page = 1; ; page++) {
-      if (page > 1000) throw new UserError('조회 결과가 너무 많습니다. 조회 이력을 점검하세요.');
+      if(signal?.aborted)throw new UserError('조회가 취소되었습니다.','CANCELLED');
+      if(requests>=400)throw new UserError('보관기간의 조회량이 많아 완료하지 못했습니다. 보관기간을 줄여 다시 조회하세요.','QUERY_LIMIT');
+      if(requests&&pauseMs>0)await new Promise(resolve=>setTimeout(resolve,pauseMs));
       const url = new URL(API_URL);
       url.search = new URLSearchParams({ serviceKey: decoded, type:'json', inqryDiv:'1', inqryBgnDt:day.replaceAll('-','')+'0000', inqryEndDt:end.replaceAll('-','')+'2359', numOfRows:'999', pageNo:String(page) });
-      progress({ requests: ++requests, page, day });
+      progress({ requests: ++requests, page, day, end, full:range.full, start:range.start, queryEnd:range.end });
       let response;
       try { response = await fetchImpl(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(35000)]) : AbortSignal.timeout(35000), referrerPolicy:'no-referrer', credentials:'omit', cache:'no-store' }); }
       catch { if (signal?.aborted) throw new UserError('조회가 취소되었습니다.', 'CANCELLED'); throw new UserError('API 연결에 실패했습니다. 인터넷·방화벽·브라우저의 외부 연결 차단 여부를 확인하세요.', 'API_CONNECTION'); }
       let raw;
       try { raw = await response.text(); } catch { throw new UserError('API 응답을 받지 못했습니다. 다시 조회하세요.', 'API_CONNECTION'); }
       const { items, total } = parseResponse(raw, response.status);
+      if(!items.length&&received<total)throw new UserError('사전규격의 전체 결과를 받지 못했습니다. 다시 조회하세요.','API_INCOMPLETE');
       for (const item of items) { const r = normalize(item); if (accept(r)) all.set(r.id,r); }
       received+=items.length;
       if (!items.length || received >= total) break;
     }
   }
-  return [...all.values()];
+  if(signal?.aborted)throw new UserError('조회가 취소되었습니다.','CANCELLED');
+  const records=[...all.values()];Object.defineProperty(records,'coverage',{value:range});return records;
 }
 export const detailUrl = number => 'https://www.g2b.go.kr/link/PRVA004_02/?' + new URLSearchParams({ bfSpecRegNo: number });
