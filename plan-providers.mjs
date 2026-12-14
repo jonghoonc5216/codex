@@ -1,7 +1,7 @@
-import {localRequest} from './local-helper.mjs?v=5.1.2';
-import {serviceEndpoint} from './service-config.mjs?v=5.1.2';
-import {UserError,noticeText,noticeSearchText,noticeMatcher,parseDate,parseResponse} from './core.mjs?v=5.1.2';
-import {PORTAL_SESSION} from './portal-core.mjs?v=5.1.2';
+import {localRequest} from './local-helper.mjs?v=5.2.0';
+import {serviceEndpoint} from './service-config.mjs?v=5.2.0';
+import {UserError,noticeText,noticeSearchText,noticeMatcher,parseDate,parseResponse} from './core.mjs?v=5.2.0';
+import {PORTAL_SESSION} from './portal-core.mjs?v=5.2.0';
 export const PLAN_PROVIDERS=Object.freeze([
   {id:'g2b',label:'나라장터'},
   {id:'lh',label:'LH공사'},

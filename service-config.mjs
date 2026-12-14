@@ -1,4 +1,4 @@
-import {UserError} from './core.mjs?v=5.1.2';
+import {UserError} from './core.mjs?v=5.2.0';
 // 참여검토·회사자료를 함께 보관하는 저장 전용 서버. 사용기록용 portal-config.json.apiUrl과 구분한다.
 export const SERVICE_CONFIG={backendBaseUrl:'',sameOrigin:false};
 let loadedAt=0;

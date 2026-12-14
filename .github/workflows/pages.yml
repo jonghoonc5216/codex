@@ -20,6 +20,8 @@ jobs:
           node-version: '24'
       - name: Verify behavior
         run: node scripts/test-web.mjs
+      - name: Verify manual PC launch registration
+        run: python3 tests/test_pc_helper_registration.py
       - name: Build public files
         run: node scripts/build.mjs
       - uses: actions/configure-pages@v5

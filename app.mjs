@@ -1,19 +1,19 @@
-import {mountHelperPanel,openLocalView} from './local-helper.mjs?v=5.1.2';
-import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.1.2';
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.1.2';
-import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.1.2';
-import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.1.2';
-import {initCommonSettings} from './settings.mjs?v=5.1.2';
-import { makeXlsx } from './xlsx.mjs?v=5.1.2';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.1.2';
-import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.1.2';
-import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.1.2';
-import {initBidSearch} from './bid-search.mjs?v=5.1.2';
-import {alertStoreKey} from './tools.mjs?v=5.1.2';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.1.2';
-import {addParticipation} from './participation-api.mjs?v=5.1.2';
-import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.1.2';
-import './private-inputs.mjs?v=5.1.2';
+import {mountHelperPanel,mountHelperLaunchControl,openLocalView} from './local-helper.mjs?v=5.2.0';
+import {hasWorkspaceBackend,SERVICE_REQUIRED,loadSharedService} from './service-config.mjs?v=5.2.0';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate,noticeText,filterNoticeRecords,canReuseQuery } from './core.mjs?v=5.2.0';
+import {readCredential,normalizeApiKey,isCredentialStorageKey} from './api-keys.mjs?v=5.2.0';
+import {CONFIG_KEY,readPreferences} from './preferences.mjs?v=5.2.0';
+import {initCommonSettings} from './settings.mjs?v=5.2.0';
+import { makeXlsx } from './xlsx.mjs?v=5.2.0';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange,pruneBidState} from './bids.mjs?v=5.2.0';
+import {fetchPlanRecords,normalizePlan,planDetailUrl,visiblePlanRecords,planQuerySignature,futurePlanRange,prunePlans,mergePlans,removePlanSelected,offsetMonth} from './plans.mjs?v=5.2.0';
+import {PLAN_PROVIDERS,planProvider,planStateKey} from './plan-providers.mjs?v=5.2.0';
+import {initBidSearch} from './bid-search.mjs?v=5.2.0';
+import {alertStoreKey} from './tools.mjs?v=5.2.0';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.2.0';
+import {addParticipation} from './participation-api.mjs?v=5.2.0';
+import {participationCandidate,PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.2.0';
+import './private-inputs.mjs?v=5.2.0';
 
 await requirePortalSession(document.documentElement.dataset.tool);await loadSharedService();
 trackToolUsage(document.documentElement.dataset.tool);
@@ -46,7 +46,7 @@ function loadJson(name, fallback) {
 }
 const PLAN_PREF='saman.plans.web.v1.preferences';
 const planPreferences=()=>{const current=kstDay().slice(0,7);if(!$('plan-start-month').value)$('plan-start-month').value=current;return {startMonth:$('plan-start-month').value,months:3,provider:planSource,hidePublished:planSource==='g2b'&&$('plan-unpublished').checked};};
-if(IS_PLAN)mountHelperPanel(document.querySelector('main'));
+if(IS_PLAN){mountHelperPanel(document.querySelector('main'));mountHelperLaunchControl(document.getElementById('plan-launch-control'));}
 const queryConfig=()=>IS_PLAN?{...config,plan_provider:planSource,plan_start_month:planPreferences().startMonth,plan_months:3}:config;
 if(IS_PLAN){
   const saved=loadJson(PLAN_PREF,{}),current=kstDay().slice(0,7),upper=offsetMonth(current,36),lower=offsetMonth(current,-12);
