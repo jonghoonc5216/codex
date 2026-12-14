@@ -59,3 +59,14 @@ PC 실행파일의 진입점은 `scripts/pc-helper-launcher.py`, 로컬 API는 `
 4. 버튼 옆의 **PC 도구 연결 완료**로 실제 연결을 확인합니다. 설치되지 않았거나 열기를 취소한 경우 처음 실행 안내를 표시합니다.
 
 이 연결은 고정된 시작 명령만 허용하며 URI의 명령·파일·인수는 실행하지 않습니다. 업무자료 조회·문서 처리에는 기존 로그인 검증을 유지합니다.
+
+
+### PC 도구 5.2.1: 콘솔 없는 실행
+
+`5.2.1`부터 실행 도구를 Windows GUI 방식으로 빌드하여 검은 콘솔 창을 생성하지 않습니다. 웹 실행 버튼과 최초 한 번의 연결 방식은 동일합니다. 문서·OCR·엑셀 처리의 표준 입출력 파이프는 `scripts/pc_helper_stdio.py`에서 유지합니다.
+
+공식 빌드 설정은 `scripts/pc-helper.spec`이며 `console=False`를 고정합니다. Node 실행파일·OCR 모델·라이선스를 `.local-release/helper-payload/`에, Python 문서 처리 라이브러리를 `.local-preview/python-packages/`에 준비한 뒤 PyInstaller로 이 설정을 빌드합니다. 다른 위치는 `SAMAN_HELPER_PAYLOAD`, `SAMAN_HELPER_VENDOR`로 지정할 수 있습니다.
+
+```text
+python -m PyInstaller --noconfirm --distpath .local-release/helper-dist --workpath .local-release/helper-work scripts/pc-helper.spec
+```
