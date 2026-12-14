@@ -1,0 +1,61 @@
+/* Locked shared geometry: follow the approved HOME scale on every PC page.
+   Change these tokens only with explicit user approval. Board layouts may differ. */
+:root{--app-page-title:28px;--app-section-title:23px;--app-text:16px;--app-support:15px;--app-meta:12px;--app-list-head:14px;--app-date:13px;--app-count:14px;--app-content-padding:10px 16px 6px;--app-header-height:78px;--app-sidebar-width:310px}
+@media(min-width:701px){
+ .shell{--sidebar:var(--app-sidebar-width);--header:var(--app-header-height);grid-template-columns:var(--app-sidebar-width) minmax(0,1fr)}
+ .shell>.sidebar{width:var(--app-sidebar-width)}
+ .shell>.main>.topbar{height:var(--app-header-height);min-height:var(--app-header-height);flex:none;padding:14px 18px 14px 26px;background:linear-gradient(110deg,#edf5ff,#dce9fb)}
+ .shell>.main>.content{padding:var(--app-content-padding);max-width:none;width:100%;margin:0}
+ .shell .pagehead h1,.shell .home-pagehead h1,.shell .board-heading h1{font-size:var(--app-page-title);font-weight:800}
+ .shell .cardhead h2,.shell .home-dashboard .cardhead h2{font-size:var(--app-section-title)}
+ .shell .board-heading{margin:8px 0 16px}
+ .shell .board-heading p{font-size:var(--app-support)}
+ .shell .board-post-title,.shell .board-project-copy .board-post-title{font-size:var(--app-text)}
+ .shell .board-byline{font-size:var(--app-meta)}
+ .shell .board-simple-table th{font-size:var(--app-list-head)}
+ .shell .board-simple-table td time,.shell .board-simple-table td.board-date-cell{font-size:var(--app-date)}
+ .shell .board-library .document-table.document-table td.datecol,.shell .board-ideas .document-table.document-table td.datecol{font-size:var(--app-date)}
+ .shell .board-idea-summary{font-size:var(--app-support)}
+ .shell .board-progress b{font-size:13px}
+ .shell .board-simple-table .board-count-col{font-size:var(--app-count)}
+}
+@media(min-width:1400px){:root{--app-sidebar-width:clamp(300px,21vw,365px)}.shell .sidebar .nav-group>button{font-size:17px}.shell .sidebar .nav-group>h2{font-size:14px}.shell .sidebar .brand{height:88px;min-height:88px;padding:6px 14px}}
+@media(min-width:1001px) and (max-width:1199px){:root{--app-sidebar-width:280px}}
+@media(min-width:701px) and (max-width:1000px){:root{--app-sidebar-width:245px}}
+@media(min-width:701px) and (max-width:1399px){:root{--app-section-title:21px}}
+@media(min-width:701px) and (max-height:800px){:root{--app-header-height:66px;--app-section-title:20px;--app-content-padding:10px 16px 6px}.shell>.main>.topbar{padding-top:10px;padding-bottom:10px}}
+/* Ideas retain the document-list geometry; saved result stays visible to everyone. */
+.board-ideas .board-idea-table-wrap{margin:0 20px;overflow-x:auto}.board-ideas .board-idea-table{min-width:1000px}.board-ideas .board-idea-table th.board-result-col{width:150px;font-size:var(--app-list-head);text-align:center}.board-ideas .board-idea-table td.board-result-col{text-align:center}.board-ideas .board-idea-table td{height:68px}.board-list-state-control{display:block;margin-top:5px}.board-list-state-control select{padding:4px 8px;font-size:12px;width:108px}.board-ideas .board-tabs+.board-tabs{padding-top:4px;background:#fbfcfe}.board-ideas .board-tabs+.board-tabs button{font-size:14px}.board-heading h1 .idea-plus{display:inline-block;position:relative;align-self:flex-start;top:0;margin-left:-8px;margin-right:-5px;font-size:18px;line-height:1;color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+@media(min-width:701px){.shell .board-detail-page>.card>.cardhead h2,.shell .ax-book-card .cardhead h2{font-size:var(--app-section-title)}.shell .main:has(.ax-calendar-card) .pagehead h1{font-size:var(--app-page-title)}.shell .board-simple-table td.board-count-cell{font-size:var(--app-count)}}
+.shell .sidebar .nav .nav-group button[data-nav="아이디어⁺ 제안"] .idea-plus{margin-right:5px}
+/* Approved continuous-project design: persistent versions and per-version feedback. */
+.project-summary .project-metrics{margin:12px 16px 0;padding:16px 20px;gap:18px;border:1px solid #d7e7fb;border-radius:10px;background:linear-gradient(110deg,#edf5ff,#e2efff);grid-template-columns:1.25fr .9fr .9fr .9fr 1.3fr}
+.project-summary .project-metrics>div{min-width:0;gap:7px;padding-right:14px;border-color:#c6d9f0}
+.project-summary .project-metrics span{font-size:14px;color:#354d68;font-weight:700}
+.project-summary .project-metrics strong{font-size:23px;font-weight:800;color:#102d4b}
+.project-summary .project-metrics>div:first-child strong{color:#ef7900;font-size:29px}
+.project-summary .project-metrics progress{accent-color:#ff8500}
+.project-summary .project-metrics .project-update-date strong{font-size:17px;line-height:1.5}
+.project-summary .detailmeta{padding:12px 20px}
+.project-tabs{margin:8px 0}
+.project-sections{gap:12px}
+#project-overview .project-overview-layout{grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);padding:12px 16px;align-items:start}
+#project-overview .project-overview-cover{border:1px solid #d9e5f2;border-radius:9px;background:#f4f8fe;padding:6px}
+#project-overview .project-overview-cover img{width:100%;height:210px;max-height:210px;object-fit:contain;display:block}
+#project-overview .bodytext{font-size:16px;line-height:1.65;padding:8px 4px}
+#project-updates>.hint{margin:8px 16px;line-height:1.5}
+.version-row.history-entry>.version-line{display:flex;align-items:center;flex-wrap:nowrap;min-height:52px;padding:10px 12px;gap:10px}
+.version-line time{font-size:13px;white-space:nowrap;color:#42566e}
+.version-line>b{white-space:nowrap}
+.version-inline-change{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.version-feedback-count{font-size:13px;white-space:nowrap;color:#45627f}
+.version-line .version-author{font-size:12px;white-space:nowrap}
+.version-line button{padding:5px 8px;white-space:nowrap}
+.version-content{padding:10px 14px;background:#fbfdff}
+.version-content>.version-feedback{margin:10px 0 0;border:1px solid #dce8f6;border-left:3px solid #91b9e9;border-radius:6px}
+.version-feedback-item{padding:10px 12px}
+.project-panel>.cardhead{min-height:44px}
+@media(max-width:1100px){.project-summary .project-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.version-row.history-entry{overflow-x:auto}.version-line{min-width:850px}}
+@media(max-width:750px){#project-overview .project-overview-layout{grid-template-columns:1fr}.project-summary .project-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

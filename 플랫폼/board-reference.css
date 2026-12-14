@@ -1,0 +1,81 @@
+/* Approved reference language: navy typography, orange markers, blue actions,
+   pale information bands and file/type badges. Do not change shell geometry. */
+.board-page,.board-detail-page,.ax-calendar-card{--reference-ink:#10213b;--reference-orange:#ff850a;--reference-blue:#0058f5;font-family:var(--font-body);color:var(--reference-ink)}
+.board-page .primary,.board-detail-page .primary,.ax-calendar-card .primary{background:#0058f5;border-color:#0058f5;color:#fff;font-weight:700;border-radius:6px}
+.board-heading{gap:16px;margin:4px 0 12px!important;align-items:center}
+.board-heading>div{min-width:0;flex:1}
+.board-heading h1{font-size:var(--app-page-title)!important;position:relative;padding-left:18px;gap:8px;margin:0 0 7px;letter-spacing:-.7px;font-weight:900;line-height:1.3}
+.board-heading h1:before{content:'';position:absolute;left:0;top:3px;bottom:3px;width:7px;border-radius:3px;background:linear-gradient(#ffa51b,#ff7600)}
+.board-heading h1>.ui-icon{width:25px;height:25px;color:#ff830a}
+.board-heading p{font-size:var(--app-support)!important;color:#41556d;line-height:1.6;max-width:none;white-space:normal;word-break:keep-all}
+.board-heading .board-write{padding:9px 15px;font-size:14px;line-height:1.3;box-shadow:0 2px 6px #0058f515}
+.board-results{border:1px solid #cbdcf0;border-radius:10px;box-shadow:none}
+.board-filter-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 14px;border-bottom:1px solid #dbe6f4;background:linear-gradient(110deg,#f8fbff,#edf5ff)}
+.board-filter-tabs{display:flex;align-items:center;gap:14px;min-width:0;flex-wrap:wrap}
+.board-filter-strip .board-tabs{padding:0;gap:2px 14px;border:0;flex-wrap:nowrap;background:none!important}
+.board-filter-strip .board-tabs button{font-size:14px!important;padding:8px 4px 7px;line-height:1.3;color:#243d59;font-weight:700;white-space:nowrap}
+.board-filter-strip .board-tabs button.selected{color:#f47b00;border-color:#ff850a}
+.board-filter-strip .board-list-toolbar{padding:0;gap:12px;flex-shrink:0}
+.board-list-toolbar>b{font-size:13px;white-space:nowrap}
+.board-list-toolbar form{max-width:none;gap:5px}
+.board-list-toolbar input{width:205px;font-size:13px;padding:7px 9px;height:34px;background:#fff}
+.board-list-toolbar select{font-size:13px;height:34px;padding:5px 8px}
+.board-list-toolbar button{padding:5px 7px;height:34px;background:white;border-color:#bdcfe7}
+.board-results>.classification-filters{padding:8px 14px;margin:0;gap:14px;max-width:850px}
+.board-results>.classification-filters label{font-size:12px;gap:4px}
+.board-results>.classification-filters select{padding:6px 9px;font-size:13px;min-height:32px;background:#fff}
+.board-table-wrap,.board-library .tablewrap,.board-ideas .board-idea-table-wrap{margin:0 14px}
+.board-simple-table th,.board-library .document-table.document-table th,.board-ideas .document-table.document-table th{background:linear-gradient(#edf1f6,#e6ebf2);font-size:var(--app-list-head)!important;font-weight:800;color:#172a44;height:35px;padding:6px 8px;white-space:nowrap}
+.board-simple-table td,.board-library .document-table.document-table td,.board-ideas .document-table.document-table td{height:57px;padding:8px 9px;border-color:#dfe7f1;font-size:14px;color:#253a53}
+.board-simple-table td.board-date-cell,.board-library .document-table.document-table td.datecol,.board-ideas .document-table.document-table td.datecol{font-size:var(--app-date)!important;font-weight:650;color:#253a53;white-space:nowrap}
+.board-post-title,.board-library .document-table.document-table .doctitle,.board-ideas .document-table.document-table .doctitle{font-size:var(--app-text)!important;font-weight:800;line-height:1.5;color:#17273f}
+.board-post-title.is-read,.board-library .document-table.document-table .doctitle.is-read,.board-ideas .document-table.document-table .doctitle.is-read{color:#6c7f93;font-weight:650}
+.board-byline{margin-top:3px;font-size:var(--app-meta);line-height:1.4;color:#5b7089}
+.board-simple-table tbody tr:hover,.board-results .document-table tbody tr:hover{background:#f1f7ff}
+.board-pill{font-size:12px;font-weight:800;border-radius:6px;padding:4px 10px;line-height:1.3}
+.board-pill.state-important{background:#ffebc5;color:#b76800}.board-pill.state-proposed{background:#dceaff;color:#005bc6}.board-pill.state-reviewing{background:#ffe9ad;color:#936000}.board-pill.state-complete{background:#d3f3c1;color:#226829}.board-pill.state-waiting{background:#ffedc6;color:#b47600}.board-pill.state-discussion{background:#e8ddff;color:#7847c6}
+.board-pinned-banner{margin:0 0 10px;padding:11px 15px;gap:10px;border-color:#ffd3a6;background:linear-gradient(110deg,#fff9ef,#fff0e2);border-radius:8px;color:#e66e00}
+.board-pinned-banner>.ui-icon{height:23px;width:23px;flex:none}.board-pinned-banner>div{gap:6px}.board-pinned-banner a{font-size:15px;color:#44311c;font-weight:750}
+.notice-table tr.is-pinned{background:#fffbf3}.notice-table td:first-child>.ui-icon{color:#ff8708;background:#fff0d9;padding:6px;width:31px;height:31px;border-radius:8px}
+.board-learning-kind-pill{font-size:12px;border-radius:7px;padding:6px 10px;font-weight:800;background:#deedff;color:#126ac2}
+.board-learning-kind-pill.kind-program{background:#ece2ff;color:#7946c1}.board-learning-kind-pill.kind-knowhow{background:#dff4df;color:#2c803d}.board-learning-kind-pill.kind-question{background:#ffedc4;color:#af6e00}
+.board-learning-kind-pill .ui-icon{width:18px;height:18px}
+.board-community .board-simple-table td{height:57px}.board-community .board-simple-table td:first-child>.ui-icon{color:#4b79a5;background:#edf4fc;padding:6px;width:31px;height:31px;border-radius:9px}
+.board-community .board-post-title{font-weight:750}
+.board-list-state-control{margin-top:4px}.board-list-state-control select{padding:3px 7px;font-size:11px;min-height:26px}
+.board-pager{padding:10px 12px;gap:10px}.board-pager button{font-size:12px;padding:5px 12px;border-radius:5px}.board-pager span{font-size:12px}.board-pager b{display:inline-grid;place-items:center;background:#0058f5;color:#fff;border-radius:5px;min-width:24px;height:24px}
+.board-project-grid{padding:12px 14px;gap:12px}.board-project-card{border-radius:8px;border-color:#cbdcf0}.board-project-image{max-height:165px;background:#f2f6fc}.board-project-copy{padding:10px 12px}.board-project-copy .board-post-title{margin-bottom:8px}.board-project-copy .board-card-kicker{margin-bottom:5px}.board-progress progress{height:10px}.board-progress progress::-webkit-progress-value{background:linear-gradient(90deg,#ff970d,#ff7600)}.board-card-footer{padding-top:8px;border-top:1px solid #e2eaf4;margin-top:8px;font-size:12px}
+/* Detail pages use the same title marker, cream information surface and compact blue file rows. */
+.board-detail-page{background:linear-gradient(120deg,#fff,#f9fbff)}
+.board-detail-page>.pagehead{display:none}.board-breadcrumb{font-size:12px;padding:2px 0 8px;gap:8px;color:#586d86}
+.board-detail-page>.card{border:1px solid #cbdcf0;box-shadow:none;border-radius:9px;overflow:hidden}
+.board-detail-page>.card>.cardhead{padding:12px 16px;min-height:52px;gap:10px;background:#fff;border-bottom:1px solid #e2eaf4}
+.board-detail-page>.card>.cardhead h2{position:relative;padding-left:17px;font-size:var(--app-section-title)!important;line-height:1.35;letter-spacing:-.6px;font-weight:900}
+.board-detail-page>.card>.cardhead h2:before{content:'';position:absolute;left:0;top:2px;bottom:2px;width:6px;border-radius:3px;background:linear-gradient(#ffa41b,#ff7600)}
+.board-detail-page .actions{gap:6px}.board-detail-page .actions button{padding:7px 11px;font-size:12px;white-space:nowrap}
+.board-detail-page .detailmeta{background:linear-gradient(110deg,#eff6ff,#e4efff);padding:9px 16px;gap:8px 18px;font-size:12px;color:#334d6c;align-items:center}
+.board-detail-page .detailmeta time{font-weight:650}
+.board-detail-status{padding:8px 16px;background:#fffaf2;gap:12px;align-items:center}.board-detail-status label{font-size:12px}.board-detail-status select{padding:4px 8px;font-size:12px}
+.board-detail-page .bodytext{margin:12px 16px;padding:16px 20px;min-height:140px;background:linear-gradient(110deg,#fff9f1,#fdf5eb);border-radius:8px;font-size:16px;line-height:1.7;overflow-x:auto}
+.board-detail-page .bodytext li::marker{color:#f6880b;font-weight:800}
+.board-detail-page .bodytext img{max-width:100%;height:auto}
+.board-detail-page .attachments{padding:9px 16px;background:#f5f9ff;border-top:1px solid #dce7f6;font-size:14px}
+.board-detail-page .attachment{padding:7px 9px;gap:10px;min-height:40px;background:#ffffffc9;border:1px solid #d9e5f5;border-radius:6px;margin:5px 0}
+.board-detail-page .board-colored-attachment>div:first-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:650}
+.board-colored-attachment .file-icon{display:inline-flex;flex:none;width:27px;height:30px;position:relative}.board-colored-attachment .file-icon svg{width:27px;height:30px}.board-colored-attachment .file-label{display:none}
+.board-detail-page .attachment a{font-size:13px;border:1px solid #9cbcf0;background:white;color:#0058ec;padding:5px 10px;border-radius:5px;white-space:nowrap}
+.board-detail-page #post-comments{margin-top:12px}.board-detail-page #post-comments .cardhead h2{display:flex;align-items:center;gap:7px}.board-detail-page #post-comments h2 .ui-icon{width:22px;height:22px;color:#0058f5}
+.board-detail-page .reply{padding:10px 16px;border-bottom:1px solid #dee8f5;font-size:14px;background:#f8fbff}.board-detail-page .reply>b{font-size:13px}.board-detail-page .reply .muted{font-size:11px}.board-detail-page .reply p{line-height:1.5;margin:5px 0;font-size:15px}.board-detail-page .replyform{padding:10px 16px;background:#f0f6ff}.board-detail-page .replyform textarea{min-height:65px;font-size:14px;background:#fff}.board-detail-page .replyform label{font-size:12px}.board-detail-page .replyform button{padding:7px 15px;font-size:13px}
+/* Calendar retains its five event colours and all AX access controls. */
+.ax-calendar-card{border:1px solid #cbdcf0;border-radius:10px;overflow:hidden}.ax-calendar-card .ax-purpose{margin:0;padding:10px 16px;font-size:14px;line-height:1.6;background:#fff8ed;color:#44566d}
+.ax-calendar-card .ax-calendar-toolbar{padding:10px 16px!important;background:linear-gradient(110deg,#edf5ff,#e2eeff)}
+.ax-calendar-card .ax-calendar-toolbar button,.ax-calendar-card .ax-calendar-toolbar input,.ax-calendar-card .ax-calendar-toolbar a{font-size:14px;font-weight:700;border-radius:6px}
+.ax-calendar-card .ax-calendar-week{background:#f0f5fc;border-bottom:1px solid #ccdcee}.ax-calendar-card .ax-calendar-week b{font-size:16px;font-weight:800;padding:9px 0;color:#263c57}
+.ax-calendar-card .ax-calendar-week b:first-child{color:#dc3535}.ax-calendar-card .ax-calendar-week b:last-child{color:#176cda}
+.ax-calendar-card .ax-day{border-color:#e0e8f2;background:#fff}.ax-calendar-card .ax-day.outside{background:#f6f8fb}.ax-calendar-card .ax-day-number{font-size:16px;font-weight:800;color:#24364d;border-radius:5px}
+.ax-calendar-card .ax-day:nth-child(7n+1) .ax-day-number{color:#dc3535}.ax-calendar-card .ax-day:nth-child(7n) .ax-day-number{color:#176cda}.ax-calendar-card .ax-day-number:disabled{opacity:1}
+.ax-calendar-card .ax-event-link{padding:6px 7px;border-radius:6px;font-size:13px!important;font-weight:700;line-height:1.5;box-shadow:inset 3px 0 #00000012}.ax-calendar-card .ax-event-link span{font-size:11px;font-weight:800}
+@media(min-width:1600px){.board-heading p{white-space:nowrap}.board-filter-strip .board-tabs{gap:4px 20px}.board-list-toolbar input{width:235px}}
+@media(max-width:1350px){.board-filter-strip{flex-wrap:wrap}.board-filter-strip .board-list-toolbar{margin-left:auto}.board-filter-strip .board-tabs{gap:3px 12px}.board-filter-tabs{gap:8px}}
+@media(max-width:750px){.board-heading{flex-wrap:wrap}.board-heading .board-write{margin-left:auto}.board-filter-strip .board-list-toolbar{width:100%}.board-list-toolbar form{flex:1;min-width:0}.board-list-toolbar input{flex:1;width:80px;min-width:60px}.board-detail-page>.card>.cardhead{flex-wrap:wrap}.board-detail-page .bodytext{margin:8px;padding:12px}.board-table-wrap,.board-library .tablewrap,.board-ideas .board-idea-table-wrap{margin:0 8px}}
+.board-filter-strip>.board-list-toolbar:only-child{width:100%}.board-filter-strip>.board-list-toolbar:only-child form{margin-left:auto}
