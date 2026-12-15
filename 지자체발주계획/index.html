@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="전국 지자체 공식 예산서와 원문을 찾아 PC에서 수집하고 정리합니다.">
+  <title>지자체 발주계획</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./directory.mjs"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell head-row">
+      <a class="brand" href="./">지자체 발주계획</a>
+      <a class="head-link" href="#pc-tools">PC 도구</a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <h1>전국 지자체 예산서 검색</h1>
+        <p class="lead">지자체의 공식 예산서 공개 페이지와 확인된 원문을 찾아보세요.</p>
+      </div>
+      <a class="button primary" href="./download/municipal-budget-tools-win64.zip">Windows 도구 다운로드</a>
+    </div>
+
+    <section aria-label="예산서 자료 검색">
+      <form id="filters" class="filters" role="search">
+        <label class="search-field">기관 또는 자료 이름
+          <input id="query" name="q" type="search" placeholder="예: 성주군, 서울 강서구, 산림과" disabled>
+        </label>
+        <label>광역지역
+          <select id="region" name="region" disabled><option value="">전국</option></select>
+        </label>
+        <label>원문 회계연도
+          <select id="year" name="year" disabled><option value="">모든 연도</option></select>
+        </label>
+        <button id="reset" class="button secondary" type="reset" disabled>초기화</button>
+      </form>
+
+      <div class="result-header">
+        <p id="results-count" role="status">전국 목록을 불러오는 중입니다.</p>
+        <p id="directory-date" class="muted"></p>
+      </div>
+      <noscript><p>지자체 목록을 검색하려면 브라우저에서 JavaScript를 켜세요.</p></noscript>
+      <div id="results-panel" class="table-frame" hidden>
+        <table>
+          <thead>
+            <tr><th scope="col">지자체</th><th scope="col">공식 예산서</th><th scope="col">확인한 원문</th></tr>
+          </thead>
+          <tbody id="agencies"></tbody>
+        </table>
+      </div>
+      <nav id="pages" class="pagination" aria-label="검색 결과 페이지" hidden>
+        <button id="previous" class="button secondary" type="button">이전</button>
+        <span id="page-label"></span>
+        <button id="next" class="button secondary" type="button">다음</button>
+      </nav>
+      <p class="source-line">
+        <a id="registry-source" href="https://www.mois.go.kr/frt/sub/a04/localInfo/screen.do">행정안전부 지자체 명부</a>
+        <a id="budget-source" href="https://www.lofin365.go.kr/portal/LF2210000.do">지방재정365</a>
+        <a id="archive-source" href="https://www.data.go.kr/data/15138708/openapi.do">예산서 링크 출처</a>
+      </p>
+    </section>
+
+    <section id="pc-tools" class="pc-tools" aria-labelledby="pc-title">
+      <h2 id="pc-title">PC에서 수집·정리</h2>
+      <ol>
+        <li>Windows 도구 ZIP을 압축 해제하고 <code>01-collect.cmd</code>를 실행해 예산서를 수집합니다.</li>
+        <li>수집 도구를 종료한 뒤 <code>02-organize.cmd</code>에서 같은 기관·회계연도·예산구분을 선택하고 저장된 원문을 검색합니다.</li>
+      </ol>
+      <p>정리 도구는 같은 PC에 저장된 자료를 읽습니다. 처음 실행할 때 Python 3.12 이상과 인터넷 연결이 필요합니다.</p>
+    </section>
+  </main>
+</body>
+</html>
