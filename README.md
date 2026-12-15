@@ -72,3 +72,11 @@ PC 실행파일의 진입점은 `scripts/pc-helper-launcher.py`, 로컬 API는 `
 ```text
 python -m PyInstaller --noconfirm --distpath .local-release/helper-dist --workpath .local-release/helper-work scripts/pc-helper.spec
 ```
+
+## 공동 저장 서버 연결 복구 보강 (5.2.2)
+
+공동 서버는 `scripts/start-shared-owner.ps1`로 현재 사용자 권한의 수동 실행 전용 작업 `SamAn-G2B-SharedStore-Manual`에서 관리합니다. 부팅·로그온 트리거가 없으며 Windows를 켰다고 자동으로 시작하지 않습니다. 사용자가 기존 `공동서버_시작.cmd`로 시작하면 호출한 터미널과 분리해 유지하고, 실행 중 자식 저장 서버 또는 외부 연결이 종료되면 해당 부분만 재시도합니다. 저장 서버 재시작 시 같은 포트를 유지하므로 연결 도구를 불필요하게 함께 종료하지 않습니다.
+
+`공동서버_중지.ps1`는 이 수동 작업과 기록된 해당 서버 프로세스만 중지합니다. 같은 cloudflared 실행파일을 쓰는 다른 포트의 업무 서버는 중지하지 않습니다. 로그는 운영 폴더의 `runtime/events.log`, `runtime/tunnel.log`, `runtime/runner.log` 및 기존 로그에서 확인합니다. 웹 주소 게시 실패는 15초 간격으로 재시도합니다. Cloudflare 연결은 TLS를 유지하는 HTTP/2를 사용합니다.
+
+웹은 연결 실패 시 최신 주소를 다시 확인합니다. 주소가 바뀌었을 때 목록 조회·접근 확인만 한 번 재시도하며, 추가·저장·삭제는 자동 재전송하지 않습니다. 서버 재시작으로 접근 토큰이 만료되면 기존 접근번호를 다시 입력해야 합니다. 자료 DB와 사용자 API 키는 초기화하지 않습니다.

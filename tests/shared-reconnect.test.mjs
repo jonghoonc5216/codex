@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {SERVICE_CONFIG,loadSharedService,sharedFetch} from '../service-config.mjs';
+async function prepare(fetchImpl){SERVICE_CONFIG.sameOrigin=false;SERVICE_CONFIG.backendBaseUrl='';await loadSharedService({force:true,fetchImpl});}
+function fixture({method='GET',httpError=false}={}){let configs=0;const requests=[];return {requests,fetch:async(url,init={})=>{
+ if(String(url).startsWith('./assets/shared-service.json'))return new Response(JSON.stringify({app:'saman-shared-store',url:++configs===1?'https://old.example':'https://new.example'}));
+ requests.push({url,init});if(String(url).startsWith('https://old.example')){if(httpError)return new Response('gateway unavailable',{status:502});throw new TypeError('offline');}
+ return new Response(JSON.stringify({rows:[{id:'preserved'}]}));
+}};}
+test('a read retries the fresh endpoint once and keeps existing authentication',async()=>{const f=fixture();await prepare(f.fetch);const r=await sharedFetch('/api/participation/records',{headers:{'X-Participation-Token':'synthetic'}},{fetchImpl:f.fetch,retryAfterRefresh:true});assert.equal((await r.json()).rows[0].id,'preserved');assert.deepEqual(f.requests.map(r=>r.url),['https://old.example/api/participation/records','https://new.example/api/participation/records']);assert.equal(f.requests[1].init.headers['X-Participation-Token'],'synthetic');});
+test('a stale gateway response also refreshes the connection address',async()=>{const f=fixture({httpError:true});await prepare(f.fetch);const r=await sharedFetch('/api/participation/records',{}, {fetchImpl:f.fetch,retryAfterRefresh:true});assert.equal(r.status,200);assert.equal(f.requests.length,2);});
+test('failed writes are never automatically sent twice, even if the address changed',async()=>{const f=fixture();await prepare(f.fetch);await assert.rejects(sharedFetch('/api/participation/records',{method:'POST',body:'synthetic write'},{fetchImpl:f.fetch}),/offline/);assert.equal(f.requests.length,1);assert.equal(SERVICE_CONFIG.backendBaseUrl,'https://new.example');});
+test('a new server authentication error is returned to the screen without further retries',async()=>{const f=fixture();const fetchImpl=async(url,init)=>String(url).startsWith('https://new.example')?new Response(JSON.stringify({error:'접근번호를 다시 입력하세요.'}),{status:401}):f.fetch(url,init);await prepare(fetchImpl);const r=await sharedFetch('/api/participation/records',{}, {fetchImpl,retryAfterRefresh:true});assert.equal(r.status,401);});
