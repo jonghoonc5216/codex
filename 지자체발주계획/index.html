@@ -3,44 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>지자체 발주계획 · 예산서 검색</title>
+  <title>지자체 예산서 검색 · 지자체 발주계획</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./directory.mjs"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="wrap">
-      <h1>지자체 발주계획</h1>
-      <p>지자체 공식 예산서 공개 페이지를 찾고, 예산 항목을 검색할 수 있습니다.</p>
+      <h1>지자체 예산서 검색</h1>
+      <p>지자체와 회계연도를 선택해 공식 예산서 파일을 찾아 내려받으세요.</p>
     </div>
   </header>
   <main class="wrap">
-    <section class="app" aria-labelledby="app-title">
-      <div>
-        <h2 id="app-title">예산서 검색 프로그램</h2>
-        <p>Windows에서 실행하면 브라우저가 열립니다. 세출 예산서 자동수집, 검색, 원문 확인, 엑셀 출력을 이용할 수 있습니다.</p>
-      </div>
-      <a class="download" href="https://github.com/jonghoonc5216/codex/releases/download/budget-search-v1.7/budget-search-windows-v1.7.zip">Windows용 v1.7 다운로드</a>
-      <p class="instructions">ZIP을 푼 뒤 <strong>지자체_예산서검색_v1.7.exe</strong>를 실행하세요. 수집 자료와 검색 기록은 실행한 PC에 저장됩니다.</p>
-    </section>
     <section class="directory" aria-labelledby="directory-title">
-      <h2 id="directory-title">공식 예산서 공개 페이지</h2>
+      <h2 id="directory-title">공식 예산서 파일 찾기</h2>
       <div class="filters">
+        <label for="year">회계연도
+          <select id="year" disabled></select>
+        </label>
         <label for="region">지역
           <select id="region" disabled><option value="">전국</option></select>
         </label>
         <label for="agency">지자체 이름
-          <input type="search" id="agency" placeholder="예: 성주군" disabled>
+          <input type="search" id="agency" placeholder="예: 성주군" aria-controls="agency-table" disabled>
+        </label>
+        <label for="approval">예산서 구분
+          <select id="approval" disabled>
+            <option value="">확정·예산안 모두</option>
+            <option value="확정">확정 예산서</option>
+            <option value="예산안">예산안</option>
+          </select>
+        </label>
+        <label for="file-keyword" class="file-filter">파일명 또는 부서
+          <input type="search" id="file-keyword" placeholder="예: 산림" aria-controls="agency-table" disabled>
         </label>
       </div>
+      <p id="catalog-status" class="instructions"></p>
       <p id="result-count" role="status">기관 목록을 불러오는 중입니다.</p>
       <noscript><p>기관 목록을 검색하려면 브라우저에서 JavaScript를 켜세요.</p></noscript>
       <div id="agency-table" class="table-wrap" hidden>
-        <table aria-label="지자체별 공식 예산서 링크">
-          <thead><tr><th scope="col">지역</th><th scope="col">지자체</th><th scope="col">공식 링크</th></tr></thead>
+        <table aria-label="지자체별 공식 예산서 파일">
+          <thead><tr><th scope="col">지자체</th><th scope="col">예산서 파일 및 공식 목록</th></tr></thead>
           <tbody id="agency-rows"></tbody>
         </table>
       </div>
+    </section>
+    <section class="app" aria-labelledby="app-title">
+      <div>
+        <h2 id="app-title">받은 예산서에서 사업 검색</h2>
+        <p>Windows 프로그램에서 같은 기관과 회계연도·예산서 구분을 선택하세요. <strong>예산서 직접 업로드</strong>에 내려받은 파일을 추가한 다음 <strong>저장된 원문 검색</strong>에서 사업명과 편성액을 찾거나 엑셀로 내보낼 수 있습니다.</p>
+      </div>
+      <a class="download" href="https://github.com/jonghoonc5216/codex/releases/download/budget-search-v1.7/budget-search-windows-v1.7.zip">Windows 프로그램 다운로드</a>
     </section>
   </main>
 </body>

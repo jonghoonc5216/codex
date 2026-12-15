@@ -2,7 +2,14 @@ name: Publish SamAn workspace
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 21 * * *'
   workflow_dispatch:
+    inputs:
+      refresh_budget:
+        description: Refresh the municipal budget file index
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -24,6 +31,18 @@ jobs:
         run: python3 -m unittest discover -s tests -p "test_pc_helper_*.py"
       - name: Build public files
         run: node scripts/build.mjs
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'schedule' || inputs.refresh_budget
+        with:
+          python-version: '3.12'
+      - name: Refresh official budget file links
+        if: github.event_name == 'schedule' || inputs.refresh_budget
+        run: |
+          python3 -m pip install -r '지자체발주계획/budget_search/requirements.txt'
+          python3 '지자체발주계획/refresh_catalog.py' 'dist/지자체발주계획/catalog.json' --restore --refresh
+      - name: Restore the most recent budget file index
+        if: github.event_name != 'schedule' && !inputs.refresh_budget
+        run: python3 '지자체발주계획/refresh_catalog.py' 'dist/지자체발주계획/catalog.json' --restore
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

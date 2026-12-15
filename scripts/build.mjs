@@ -10,6 +10,7 @@ const budgetPlan = '지자체발주계획';
 for (const name of [
   'index.html',
   'directory.mjs',
+  'catalog.json',
   'style.css',
   'budget_search/app/agency_registry.json',
   'budget_search/app/budget_links.json',
