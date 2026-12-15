@@ -1,0 +1,57 @@
+:root {
+  font: 1rem/1.6 system-ui, "Malgun Gothic", sans-serif;
+  color: #16283d;
+  background: #f4f7fa;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+.wrap { width: min(100% - 2rem, 66rem); margin-inline: auto; }
+.site-header { padding-block: 1.75rem; background: #133352; color: #fff; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.25rem); }
+h2 { font-size: 1.25rem; }
+.site-header p { margin-top: .3rem; color: #e0ebf5; }
+main { display: grid; gap: 1.25rem; padding-block: 1.5rem 3rem; }
+.app, .directory { padding: 1.25rem; border: 1px solid #ccd8e3; border-radius: .65rem; background: #fff; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: .65rem 1.25rem; }
+.app h2 { margin-bottom: .25rem; }
+.app p { max-width: 60ch; }
+.instructions { grid-column: 1 / -1; color: #43576b; font-size: .9rem; }
+a { color: #005091; text-underline-offset: .18em; }
+.download {
+  justify-self: start;
+  padding: .6rem .9rem;
+  border-radius: .35rem;
+  background: #005091;
+  color: #fff;
+  font-weight: 650;
+  text-decoration: none;
+}
+.download:hover { background: #133352; }
+.filters { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: 1rem; margin-block: .8rem; }
+label { display: grid; gap: .25rem; font-weight: 600; }
+select, input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #7b90a5;
+  border-radius: .35rem;
+  padding: .45rem .55rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+}
+:focus-visible { outline: 3px solid #8d4900; outline-offset: 3px; }
+#result-count { color: #43576b; margin-bottom: .5rem; }
+.table-wrap { overflow: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: .55rem .7rem; border-bottom: 1px solid #dbe4ec; }
+th { background: #eaf0f7; }
+th:first-child { width: 20%; }
+
+@media (max-width: 43rem) {
+  .app { grid-template-columns: 1fr; }
+  .filters { grid-template-columns: 1fr; gap: .6rem; }
+  th, td { padding-inline: .45rem; }
+}

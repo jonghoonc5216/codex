@@ -1,0 +1,14 @@
+{
+  "version": "1.4.1",
+  "date": "2026-12-08",
+  "python_tests": 85,
+  "ui_checks": [
+    "collapsed job history",
+    "pending versus previous completed result",
+    "updated completion timestamp on real Daegu 2027 listing",
+    "red saved 32 files rgb(185,28,28)",
+    "no red for unverified candidates",
+    "no cross-year highlight"
+  ],
+  "pdf_downloads": 0
+}

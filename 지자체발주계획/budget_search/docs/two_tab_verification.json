@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-07",
+  "active_agencies": 243,
+  "preserved_documents": 32,
+  "document_hashes_unchanged": true,
+  "publication_checks": [
+    {
+      "edition_id": 1,
+      "status": "공개",
+      "checked_at": "2026-12-07T02:12:33+00:00",
+      "source_url": "https://jumin.daegu.go.kr/budget/information/informationBudgetBill.do?gubunYear=2027&gubun=A",
+      "note": "공식 목록의 일반회계·기타특별회계 세출 사업명세서 대상입니다. 총괄표·세입은 제외하며, 공기업·기금의 별도 완전성은 확인 필요합니다.",
+      "verified_scope": 1,
+      "snapshot": "2501414b0df8c1c905d9a4b7e58dd9b66cf89f544c80461de56380786f33f4ce.html",
+      "agency_id": "region-27",
+      "fiscal_year": 2027,
+      "budget_type": "본예산",
+      "revision_no": 0,
+      "approval_status": "예산안",
+      "candidate_count": 32
+    },
+    {
+      "edition_id": 2,
+      "status": "미확인",
+      "checked_at": "2026-12-07T02:12:32+00:00",
+      "source_url": "https://jumin.daegu.go.kr/budget/information/informationBudgetBill.do?gubunYear=2027&gubun=A",
+      "note": "2027년 공개 자료는 현재 본예산(안)입니다. 상단 확정 여부를 예산안으로 바꾸세요. 확정본으로 대체 수집하지 않았습니다.",
+      "verified_scope": 1,
+      "snapshot": "e418f7e1877d43a5bbc979827e38125f355d6cd39691b17c7b957f53ccc29fdc.html",
+      "agency_id": "region-27",
+      "fiscal_year": 2027,
+      "budget_type": "본예산",
+      "revision_no": 0,
+      "approval_status": "확정",
+      "candidate_count": 0
+    }
+  ],
+  "search_run": {
+    "id": 2,
+    "scope_snapshot": "{\"fiscal_year\": 2027, \"budget_type\": \"본예산\", \"revision_no\": 0, \"approval_status\": \"예산안\", \"regions\": [], \"agency_ids\": [\"region-27\"], \"agency_type\": \"\", \"nationwide\": false, \"mode\": \"OR\", \"ignore_space\": true, \"exclude\": [], \"terms\": [\"기본계획\", \"기본구상\", \"실시설계\", \"조성계획\", \"타당성\", \"파크골프장\"]}",
+    "keyword_snapshot": "[\"기본계획\", \"기본구상\", \"실시설계\", \"조성계획\", \"타당성\", \"파크골프장\"]",
+    "options": "{\"mode\": \"OR\", \"ignore_space\": true, \"exclude\": []}",
+    "started_at": "2026-12-07T02:12:37+00:00",
+    "finished_at": "2026-12-07T02:12:39+00:00",
+    "status": "부분검색"
+  },
+  "export_file": "search_2_all.xlsx",
+  "export_sheets": [
+    "2027년 조경 발주예정사업_총괄",
+    "검색결과_상세",
+    "기관별_수집현황",
+    "검색조건"
+  ],
+  "ui_verified": [
+    "navigation_exactly_two_tabs",
+    "filtered_select_all_and_clear",
+    "checkbox_synchronizes_agency_scope",
+    "publication_check_then_select_published_and_collect",
+    "keywords_results_and_excel_same_tab",
+    "Daegu_2027_draft_34_hits",
+    "Excel_export_created",
+    "no_browser_console_errors",
+    "original_evidence_dialog_and_source_page_after_refactor"
+  ],
+  "automated_tests": 58
+}

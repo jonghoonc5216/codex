@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>지자체 발주계획 · 예산서 검색</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./directory.mjs"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1>지자체 발주계획</h1>
+      <p>지자체 공식 예산서 공개 페이지를 찾고, 예산 항목을 검색할 수 있습니다.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="app" aria-labelledby="app-title">
+      <div>
+        <h2 id="app-title">예산서 검색 프로그램</h2>
+        <p>Windows에서 실행하면 브라우저가 열립니다. 세출 예산서 자동수집, 검색, 원문 확인, 엑셀 출력을 이용할 수 있습니다.</p>
+      </div>
+      <a class="download" href="https://github.com/jonghoonc5216/codex/releases/download/budget-search-v1.7/budget-search-windows-v1.7.zip">Windows용 v1.7 다운로드</a>
+      <p class="instructions">ZIP을 푼 뒤 <strong>지자체_예산서검색_v1.7.exe</strong>를 실행하세요. 수집 자료와 검색 기록은 실행한 PC에 저장됩니다.</p>
+    </section>
+    <section class="directory" aria-labelledby="directory-title">
+      <h2 id="directory-title">공식 예산서 공개 페이지</h2>
+      <div class="filters">
+        <label for="region">지역
+          <select id="region" disabled><option value="">전국</option></select>
+        </label>
+        <label for="agency">지자체 이름
+          <input type="search" id="agency" placeholder="예: 성주군" disabled>
+        </label>
+      </div>
+      <p id="result-count" role="status">기관 목록을 불러오는 중입니다.</p>
+      <noscript><p>기관 목록을 검색하려면 브라우저에서 JavaScript를 켜세요.</p></noscript>
+      <div id="agency-table" class="table-wrap" hidden>
+        <table aria-label="지자체별 공식 예산서 링크">
+          <thead><tr><th scope="col">지역</th><th scope="col">지자체</th><th scope="col">공식 링크</th></tr></thead>
+          <tbody id="agency-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 [업무도구 열기](https://jonghoonc5216.github.io/codex/) · 웹 버전 5.1.2
 
+[지자체 발주계획](https://jonghoonc5216.github.io/codex/지자체발주계획/)에서 지자체 공식 예산서 목록과 예산서 검색 프로그램을 이용할 수 있습니다.
+
 ## 실행 위치
 
 | 기능 | 실행·저장 위치 |
