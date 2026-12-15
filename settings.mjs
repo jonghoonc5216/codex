@@ -1,7 +1,7 @@
-import {UserError,validateConfig,formatBudgetInput,parseBudgetInput,parseKeywords} from './core.mjs?v=5.2.3';
-import {readCredential,saveCredentialForm,credentialStatus} from './api-keys.mjs?v=5.2.3';
-import {CONFIG_KEY,appendKeywordItems,PUBLIC_DATA_SERVICES} from './preferences.mjs?v=5.2.3';
-import {setPrivateMask} from './private-inputs.mjs?v=5.2.3';
+import {UserError,validateConfig,formatBudgetInput,parseBudgetInput,parseKeywords} from './core.mjs?v=5.2.4';
+import {readCredential,saveCredentialForm,credentialStatus} from './api-keys.mjs?v=5.2.4';
+import {CONFIG_KEY,appendKeywordItems,PUBLIC_DATA_SERVICES} from './preferences.mjs?v=5.2.4';
+import {setPrivateMask} from './private-inputs.mjs?v=5.2.4';
 export function initCommonSettings({defaults,getConfig,onSaved}){
   const $=id=>document.getElementById(id),dialog=$('settings-dialog');let baseline,editMode=false,edited=false;
   const guides=$('api-service-guides'),heading=document.createElement('strong');heading.textContent='활용신청 인증키 확인 : ';guides.replaceChildren(heading);

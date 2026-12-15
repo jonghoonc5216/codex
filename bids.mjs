@@ -1,4 +1,4 @@
-import {UserError,clean,parseDate,noticeMatcher,filterNoticeRecords,noticeText,noticeSearchText,kstDay,offsetDay,parseResponse,prune} from './core.mjs?v=5.2.3';
+import {UserError,clean,parseDate,noticeMatcher,filterNoticeRecords,noticeText,noticeSearchText,kstDay,offsetDay,parseResponse,prune} from './core.mjs?v=5.2.4';
 export const BID_API_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02';
 export const BID_SEARCH_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02';
 export const BID_GUIDE='https://www.data.go.kr/data/15129394/openapi.do';
@@ -80,9 +80,9 @@ export async function fetchBidRecords(config,key,state,options={}){
   return fetchBidRange(config,key,bidRecentRange(options.now),options);
 }
 export async function fetchBidYear(config,key,input,options={}){
-  const query=bidPeriodQuery(input,options.now),filters=bidYearFilters(config,input.applyFilters!==false);
+  const query=bidPeriodQuery(input,options.now),filters=bidYearFilters(config,input.applyFilters===true);
   const terms=bidSearchTerms(query.keyword);
   const candidates=await fetchBidRange(options.keepCandidates?bidYearFilters(config,false):filters,key,query,{...options,keyword:terms[0],keywordTerms:terms});
   return {...query,records:visibleBidRecords(candidates,filters),...(options.keepCandidates?{candidates}: {})};
 }
-export const bidYearFilters=(config,applyFilters=true)=>({...config,search_keywords:[],business_categories:[],exclude_keywords:applyFilters?config.exclude_keywords:[],min_budget_amount:applyFilters?config.min_budget_amount:0});
+export const bidYearFilters=(config,applyFilters=false)=>({...config,search_keywords:[],business_categories:[],exclude_keywords:applyFilters?config.exclude_keywords:[],min_budget_amount:0});

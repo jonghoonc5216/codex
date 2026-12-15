@@ -75,7 +75,7 @@ test('year searches split the entire requested year into seven-day windows and u
     assert.ok((Date.parse(end)-Date.parse(start))/86400000<=6);const selected=items.filter(r=>r.bidNtceDt.slice(0,10)>=start&&r.bidNtceDt.slice(0,10)<=end);
     return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:selected,totalCount:selected.length}}}));
   }});
-  assert.equal(calls.length,53);assert.equal(calls[0].searchParams.get('inqryBgnDt'),'202501010000');assert.equal(calls.at(-1).searchParams.get('inqryEndDt'),'202512312359');assert.deepEqual(result.records.map(r=>r.number),['Y2','Y1']);
+  assert.equal(calls.length,53);assert.equal(calls[0].searchParams.get('inqryBgnDt'),'202501010000');assert.equal(calls.at(-1).searchParams.get('inqryEndDt'),'202512312359');assert.deepEqual(result.records.map(r=>r.number),['Y2','Y3','Y1']);
 });
 test('year query rejects missing keywords and future years, limits current year to today, and cancellation does not return partial success',async()=>{
   assert.deepEqual(bidYearQuery({keyword:'교량',year:2026},now),{keyword:'교량',year:2026,start:'2026-01-01',end:'2026-12-01'});

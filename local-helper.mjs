@@ -1,4 +1,4 @@
-import {PORTAL_SESSION} from './portal-core.mjs?v=5.2.3';import {UserError} from './core.mjs?v=5.2.3';
+import {PORTAL_SESSION} from './portal-core.mjs?v=5.2.4';import {UserError} from './core.mjs?v=5.2.4';
 export const HELPER_URL='http://127.0.0.1:4186',HELPER_DOWNLOAD='https://github.com/jonghoonc5216/codex/releases/latest/download/SamAn-PC-Helper.exe';
 export const HELPER_LAUNCH='saman-pc-helper://start';
 let readyAt=0,launching=false;

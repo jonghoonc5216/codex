@@ -1,6 +1,6 @@
-import {UserError,kstDay,formatAnnouncementDate} from './core.mjs?v=5.2.3';
-import {fetchBidYear,bidPeriodQuery,bidDetailUrl,bidYearFilters,visibleBidRecords} from './bids.mjs?v=5.2.3';
-import {makeXlsx} from './xlsx.mjs?v=5.2.3';
+import {UserError,kstDay,formatAnnouncementDate} from './core.mjs?v=5.2.4';
+import {fetchBidYear,bidPeriodQuery,bidDetailUrl,bidYearFilters,visibleBidRecords} from './bids.mjs?v=5.2.4';
+import {makeXlsx} from './xlsx.mjs?v=5.2.4';
 
 export function initBidSearch({getConfig,getKey,requestKey}){
   const $=id=>document.getElementById(id),dialog=$('bid-history-dialog'),money=new Intl.NumberFormat('ko-KR');
@@ -22,7 +22,7 @@ export function initBidSearch({getConfig,getKey,requestKey}){
     $('bid-history-rows').replaceChildren(fragment);$('bid-history-count').textContent=money.format(rows.length)+'건';$('bid-history-empty').hidden=!!rows.length;$('bid-history-export').disabled=!!controller||!rows.length;
     $('bid-history-result-title').textContent=completedQuery?`${completedQuery.months}개월 · ${completedQuery.keyword} 검색 결과`:'기간별 용역 검색 결과';
   }
-  function resultStatus(){if(completedQuery&&!controller)status(`조회 완료 · ${completedQuery.start} ~ ${completedQuery.end} · 조건에 맞는 공고 ${money.format(rows.length)}건 · 제외 검색어·최소 예산 ${$('bid-history-conditions').checked?'적용':'미적용'}`);}
+  function resultStatus(){if(completedQuery&&!controller)status(`조회 완료 · ${completedQuery.start} ~ ${completedQuery.end} · 조건에 맞는 공고 ${money.format(rows.length)}건 · 금액 제한 없음 · 제외 검색어 ${$('bid-history-conditions').checked?'적용':'미적용'}`);}
   $('bid-history-button').addEventListener('click',()=>{range();render();resultStatus();dialog.showModal();});
   $('bid-history-conditions').addEventListener('change',()=>{render();resultStatus();});
   window.addEventListener('saman:config-changed',()=>{render();resultStatus();});
@@ -36,7 +36,7 @@ export function initBidSearch({getConfig,getKey,requestKey}){
     controller=new AbortController();busy(true);status('선택한 기간의 용역 입찰공고를 조회하고 있습니다.');
     try{
       const result=await fetchBidYear(getConfig(),key,input,{keepCandidates:true,signal:controller.signal,progress:({day,end,index,ranges,loaded})=>status(`${index} / ${ranges} 구간 조회 중 · ${day} ~ ${end} · 현재 ${money.format(loaded)}건`)});
-      candidates=result.candidates;completedQuery=result;render();status(`조회 완료 · ${result.start} ~ ${result.end} · 조건에 맞는 공고 ${money.format(rows.length)}건 · 제외 검색어·최소 예산 ${input.applyFilters?'적용':'미적용'}`);$('bid-history-empty').textContent='선택한 기간에 검색 조건과 일치하는 용역 공고가 없습니다.';
+      candidates=result.candidates;completedQuery=result;render();status(`조회 완료 · ${result.start} ~ ${result.end} · 조건에 맞는 공고 ${money.format(rows.length)}건 · 금액 제한 없음 · 제외 검색어 ${input.applyFilters?'적용':'미적용'}`);$('bid-history-empty').textContent='선택한 기간에 검색 조건과 일치하는 용역 공고가 없습니다.';
     }catch(error){status((error instanceof UserError?error.message:'조회에 실패했습니다. 잠시 후 다시 검색하세요.')+(completedQuery?' 이전 검색 결과를 유지합니다.':''),true);}
     finally{controller=null;busy(false);}
   });

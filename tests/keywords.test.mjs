@@ -38,7 +38,7 @@ test('prespec pagination uses actual received rows when the API caps page size b
 
 test('manual search candidates allow filters to tighten, relax and toggle without rerunning the API or using main include terms',async()=>{
   let calls=0;
-  const result=await fetchBidYear({...config,search_keywords:['교량']},'synthetic-key',{keyword:'공원',year:2026},{now,pauseMs:0,keepCandidates:true,fetchImpl:async input=>{
+  const result=await fetchBidYear({...config,search_keywords:['교량']},'synthetic-key',{keyword:'공원',year:2026,applyFilters:true},{now,pauseMs:0,keepCandidates:true,fetchImpl:async input=>{
     calls++;const first=new URL(input).searchParams.get('inqryBgnDt')==='202601010000';
     const items=first?[rawBid('keep','공원 설계'),rawBid('drop','공원 환경 영향평가')].map(row=>({...row,bidNtceDt:'2026-01-02 09:00:00'})):[];
     return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
@@ -49,6 +49,27 @@ test('manual search candidates allow filters to tighten, relax and toggle withou
   assert.equal(visibleBidRecords(result.candidates,bidYearFilters({...config,exclude_keywords:['공원']},true)).length,0);
   assert.equal(visibleBidRecords(result.candidates,bidYearFilters(config,true)).length,1);
   assert.equal(calls,requestCount);
+});
+
+test('manual searches keep small, zero and missing budgets regardless of global amount or optional exclusions',async()=>{
+  const raw=[
+    ['small','공원 소규모 설계',1000000],['zero','공원 설계',0],['unknown','공원 예산 미제공 설계',null],
+    ['large','공원 기본계획',90000000],['excluded','공원 환경 영향평가',2000000]
+  ].map(([id,title,amount])=>({...rawBid(id,title),asignBdgtAmt:amount}));
+  const fetchImpl=async input=>{
+    const query=new URL(input).searchParams,day='20261209';
+    const items=query.get('inqryBgnDt').slice(0,8)<=day&&query.get('inqryEndDt').slice(0,8)>=day?raw:[];
+    return Response.json({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}});
+  };
+  assert.deepEqual(new Set(visibleBidRecords(raw.map(normalizeBid),config).map(r=>r.number)),new Set(['unknown','large']));
+  for(const amount of [50000000,9000000000])for(const applyFilters of [undefined,false,true]){
+    const settings={...config,min_budget_amount:amount},before=structuredClone(settings);
+    const result=await fetchBidYear(settings,'synthetic-key',{keyword:'공원',months:1,applyFilters},{now,pauseMs:0,keepCandidates:true,fetchImpl});
+    const expected=applyFilters===true?['small','zero','unknown','large']:['small','zero','unknown','large','excluded'];
+    assert.deepEqual(new Set(result.records.map(r=>r.number)),new Set(expected));
+    assert.deepEqual(new Set(visibleBidRecords(result.candidates,bidYearFilters(settings,applyFilters)).map(r=>r.number)),new Set(expected));
+    assert.deepEqual(settings,before);
+  }
 });
 
 test('exclusion wins over an included term despite spaces, invisible characters or highlight tags',()=>{

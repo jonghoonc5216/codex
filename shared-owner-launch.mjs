@@ -1,5 +1,5 @@
-import {UserError} from './core.mjs?v=5.2.3';
-import {loadSharedService,serviceBase} from './service-config.mjs?v=5.2.3';
+import {UserError} from './core.mjs?v=5.2.4';
+import {loadSharedService,serviceBase} from './service-config.mjs?v=5.2.4';
 
 export const SHARED_OWNER_LAUNCH='saman-shared-store://start';
 let launching=false;
