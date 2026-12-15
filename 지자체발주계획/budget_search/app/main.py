@@ -5,10 +5,13 @@ from email.parser import BytesParser
 from email.policy import default
 from pathlib import Path
 from base64 import b64encode
+from collections import deque
+from math import ceil
 import json
 import os
 import secrets
 import threading
+import time
 import uuid
 import io
 import csv
@@ -17,6 +20,30 @@ import mimetypes
 from . import db,services,jobs,collectors,exporter,backup,publication,registry,parsers
 
 TOKEN=secrets.token_urlsafe(32)
+
+class WebLogin:
+    failure_limit = 5
+    window_seconds = 60
+
+    def __init__(self, username, password):
+        self.expected = b'Basic ' + b64encode(f'{username}:{password}'.encode('ascii'))
+        self.failures = deque()
+        self.lock = threading.Lock()
+
+    def check(self, authorization):
+        if not authorization:
+            return 401, 0
+        with self.lock:
+            now = time.monotonic()
+            while self.failures and now - self.failures[0] >= self.window_seconds:
+                self.failures.popleft()
+            if len(self.failures) >= self.failure_limit:
+                return 429, ceil(self.window_seconds - (now - self.failures[0]))
+            if secrets.compare_digest(authorization.encode('latin-1'), self.expected):
+                return 200, 0
+            self.failures.append(now)
+            return 401, 0
+
 
 def import_agencies(rs):
     imported=0
@@ -76,15 +103,20 @@ class Handler(BaseHTTPRequestHandler):
         host=self.headers.get('Host','')
         if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'):
             return self.send(403,{'error':'로컬 호스트만 허용'})
-        web_auth=getattr(self.server,'web_auth',None)
-        if web_auth and not secrets.compare_digest(self.headers.get('Authorization','').encode('latin-1'),web_auth):
-            self.close_connection=True
-            self.send_response(401)
-            self.send_header('WWW-Authenticate','Basic realm="Budget Search", charset="UTF-8"')
-            self.send_header('Cache-Control','no-store')
-            self.send_header('Content-Length','0')
-            self.end_headers()
-            return
+        web_login=getattr(self.server,'web_login',None)
+        if web_login:
+            status,retry_after=web_login.check(self.headers.get('Authorization',''))
+            if status!=200:
+                self.close_connection=True
+                self.send_response(status)
+                if retry_after:
+                    self.send_header('Retry-After',str(retry_after))
+                else:
+                    self.send_header('WWW-Authenticate','Basic realm="Budget Search", charset="UTF-8"')
+                self.send_header('Cache-Control','no-store')
+                self.send_header('Content-Length','0')
+                self.end_headers()
+                return
         if method!='GET':
             if self.headers.get('X-Budget-Token')!=TOKEN:return self.send(403,{'error':'요청 토큰 불일치. 화면을 새로고침하세요.'})
             origin=self.headers.get('Origin')
@@ -256,24 +288,27 @@ def main():
     p.add_argument('--port',type=int,default=8000)
     p.add_argument('--no-worker',action='store_true')
     p.add_argument('--web-origin')
+    p.add_argument('--web-username',default='budget')
     p.add_argument('--web-password-file',type=Path)
     args=p.parse_args()
-    web_auth=None
+    web_login=None
     if args.web_origin or args.web_password_file:
         origin=urlsplit(args.web_origin or '')
         if origin.scheme!='https' or not origin.hostname or origin.netloc!=origin.hostname or origin.path or origin.query or origin.fragment:
             p.error('--web-origin에는 https://호스트 형식의 주소가 필요합니다.')
         if not args.web_password_file or not os.environ.get('BUDGET_DATA_DIR'):
             p.error('웹 실행에는 비밀번호 파일과 전용 BUDGET_DATA_DIR이 필요합니다.')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+',args.web_username):
+            p.error('웹 아이디에는 영문, 숫자, 밑줄, 점, 하이픈을 사용할 수 있습니다.')
         password=args.web_password_file.read_text(encoding='ascii').strip()
-        if len(password)<24:
-            p.error('웹 실행에는 24자 이상의 비밀번호가 필요합니다.')
-        web_auth=b'Basic '+b64encode(f'budget:{password}'.encode('ascii'))
+        if len(password)<4:
+            p.error('웹 비밀번호는 4자 이상이어야 합니다.')
+        web_login=WebLogin(args.web_username,password)
     db.init();stop=threading.Event()
     if not args.no_worker:threading.Thread(target=jobs.worker,args=(stop,),daemon=True).start()
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     server.web_origin=args.web_origin
-    server.web_auth=web_auth
+    server.web_login=web_login
     print(f'예산서 검색: http://127.0.0.1:{args.port} / Ctrl+C 종료',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
