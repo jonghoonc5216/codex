@@ -1,16 +1,18 @@
-import {hasWorkspaceBackend,loadSharedService} from './service-config.mjs?v=5.2.2';
-import './private-inputs.mjs?v=5.2.2';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.2.2';
-import {PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.2.2';
-import {unlockParticipation,listParticipation,changeParticipation,lockParticipation} from './participation-api.mjs?v=5.2.2';
-import {noticeSearchText,kstDay,formatAnnouncementDate} from './core.mjs?v=5.2.2';
-import {REVIEW_DECISIONS} from './review-core.mjs?v=5.2.2';
-import {REVIEW_TOKEN,reviewRequest,saveDownload} from './review-api.mjs?v=5.2.2';
+import {hasWorkspaceBackend,loadSharedService} from './service-config.mjs?v=5.2.3';
+import './private-inputs.mjs?v=5.2.3';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=5.2.3';
+import {PARTICIPATION_SOURCES} from './participation-core.mjs?v=5.2.3';
+import {unlockParticipation,listParticipation,changeParticipation,lockParticipation} from './participation-api.mjs?v=5.2.3';
+import {noticeSearchText,kstDay,formatAnnouncementDate} from './core.mjs?v=5.2.3';
+import {REVIEW_DECISIONS} from './review-core.mjs?v=5.2.3';
+import {REVIEW_TOKEN,reviewRequest,saveDownload} from './review-api.mjs?v=5.2.3';
+import {mountSharedOwnerLaunchControl} from './shared-owner-launch.mjs?v=5.2.3';
 await requirePortalSession('participation');await loadSharedService();trackToolUsage('participation');
 const $=id=>document.getElementById(id),money=new Intl.NumberFormat('ko-KR'),clock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hour12:false});
 const node=(tag,cls,text)=>{const element=document.createElement(tag);if(cls)element.className=cls;if(text!==undefined)element.textContent=text;return element;};
 let token='',rows=[],shown=[],selected=new Set(),filter='all',refreshBusy=false,mutationBusy=false,pendingDelete=[];const windows=new Map();
-if(!hasWorkspaceBackend()){$('participation-service-needed').hidden=false;$('participation-access').hidden=true;$('participation-ready').hidden=true;}
+if(!hasWorkspaceBackend()){$('participation-service-needed').hidden=false;$('participation-ready').hidden=true;}
+mountSharedOwnerLaunchControl($('shared-owner-control'),{onReady:()=>{$('participation-service-needed').hidden=true;$('participation-error').textContent='';$('participation-code').focus();}});
 function status(message,error=false){$('review-status').textContent=message;$('review-status').classList.toggle('error',error);}
 function lockView(message=''){token='';sessionStorage.removeItem(REVIEW_TOKEN);rows=[];shown=[];selected.clear();$('review-rows').replaceChildren();$('participation-access').hidden=false;$('participation-ready').hidden=true;$('participation-code').value='';$('participation-error').textContent=message;if($('review-delete-dialog').open)$('review-delete-dialog').close();}
 function openReview(row){sessionStorage.setItem(REVIEW_TOKEN,token);const child=window.open('./review.html?project='+encodeURIComponent(row.id),'saman-review-'+row.id,'popup,width=1380,height=950,resizable=yes,scrollbars=yes');if(child){windows.set(row.id,child);child.focus();}else status('팝업이 차단되었습니다. 이 시험판 주소의 팝업을 허용한 뒤 수행검토결과를 다시 누르세요.',true);}

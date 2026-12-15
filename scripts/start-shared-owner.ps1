@@ -4,6 +4,8 @@ $taskRoot=(Resolve-Path -LiteralPath $OwnerRoot).Path
 $taskName='SamAn-G2B-SharedStore-Manual'
 $taskRunner=Join-Path $taskRoot 'app/scripts/run-shared-owner.ps1'
 foreach($taskFile in @($taskRunner,(Join-Path $taskRoot 'bin/node.exe'),(Join-Path $taskRoot 'app/scripts/start-shared-owner.mjs'))){if(-not(Test-Path -LiteralPath $taskFile)){throw '공동 서버 실행 파일이 없습니다.'}}
+$linkInstaller=Join-Path $taskRoot 'app/scripts/register-shared-owner-link.ps1'
+if(Test-Path -LiteralPath $linkInstaller){& $linkInstaller -OwnerRoot $taskRoot | Out-Null}
 $taskExisting=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if($taskExisting){
  if(($taskExisting.Actions.Arguments -join ' ').IndexOf($taskRunner,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw '같은 이름의 다른 실행 작업을 덮어쓰지 않습니다.'}
