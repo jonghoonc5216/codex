@@ -4,7 +4,9 @@ from urllib.parse import urlsplit,parse_qs
 from email.parser import BytesParser
 from email.policy import default
 from pathlib import Path
+from base64 import b64encode
 import json
+import os
 import secrets
 import threading
 import uuid
@@ -74,10 +76,19 @@ class Handler(BaseHTTPRequestHandler):
         host=self.headers.get('Host','')
         if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'):
             return self.send(403,{'error':'로컬 호스트만 허용'})
+        web_auth=getattr(self.server,'web_auth',None)
+        if web_auth and not secrets.compare_digest(self.headers.get('Authorization','').encode('latin-1'),web_auth):
+            self.close_connection=True
+            self.send_response(401)
+            self.send_header('WWW-Authenticate','Basic realm="Budget Search", charset="UTF-8"')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length','0')
+            self.end_headers()
+            return
         if method!='GET':
             if self.headers.get('X-Budget-Token')!=TOKEN:return self.send(403,{'error':'요청 토큰 불일치. 화면을 새로고침하세요.'})
             origin=self.headers.get('Origin')
-            if origin and origin not in (f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}'):
+            if origin and origin not in (f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}',getattr(self.server,'web_origin',None)):
                 return self.send(403,{'error':'외부 출처 요청 차단'})
         if method=='GET' and (path=='/' or path.startswith('/static/')):
             f=db.ROOT/'app'/'static'/('index.html' if path=='/' else path.removeprefix('/static/'))
@@ -231,8 +242,9 @@ class Handler(BaseHTTPRequestHandler):
         if method=='GET' and path.startswith('/api/download/'):
             _,_,_,kind,name=path.split('/');folder={'export':'exports','backup':'backups'}.get(kind)
             if not folder:raise ValueError('다운로드 종류 오류')
-            f=db.DATA/folder/name
-            if not f.is_file():return self.send(404,{'error':'파일 없음'})
+            directory=db.DATA/folder
+            f=directory/name
+            if not f.resolve().is_relative_to(directory.resolve()) or not f.is_file():return self.send(404,{'error':'파일 없음'})
             return self.send(200,f.read_bytes(),'application/octet-stream',name)
         if method=='GET' and path=='/api/logs':
             with db.connect() as c:return self.send(200,db.rows(c,'SELECT * FROM audit_logs ORDER BY id DESC LIMIT 300'))
@@ -240,10 +252,28 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     import argparse
-    p=argparse.ArgumentParser();p.add_argument('--port',type=int,default=8000);p.add_argument('--no-worker',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser()
+    p.add_argument('--port',type=int,default=8000)
+    p.add_argument('--no-worker',action='store_true')
+    p.add_argument('--web-origin')
+    p.add_argument('--web-password-file',type=Path)
+    args=p.parse_args()
+    web_auth=None
+    if args.web_origin or args.web_password_file:
+        origin=urlsplit(args.web_origin or '')
+        if origin.scheme!='https' or not origin.hostname or origin.netloc!=origin.hostname or origin.path or origin.query or origin.fragment:
+            p.error('--web-origin에는 https://호스트 형식의 주소가 필요합니다.')
+        if not args.web_password_file or not os.environ.get('BUDGET_DATA_DIR'):
+            p.error('웹 실행에는 비밀번호 파일과 전용 BUDGET_DATA_DIR이 필요합니다.')
+        password=args.web_password_file.read_text(encoding='ascii').strip()
+        if len(password)<24:
+            p.error('웹 실행에는 24자 이상의 비밀번호가 필요합니다.')
+        web_auth=b'Basic '+b64encode(f'budget:{password}'.encode('ascii'))
     db.init();stop=threading.Event()
     if not args.no_worker:threading.Thread(target=jobs.worker,args=(stop,),daemon=True).start()
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    server.web_origin=args.web_origin
+    server.web_auth=web_auth
     print(f'예산서 검색: http://127.0.0.1:{args.port} / Ctrl+C 종료',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
