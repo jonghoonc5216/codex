@@ -2,7 +2,7 @@ import zipfile
 import sqlite3
 import tempfile
 import shutil
-from pathlib import Path
+from pathlib import Path,PureWindowsPath
 from contextlib import closing
 from . import db,parsers
 
@@ -29,12 +29,12 @@ def restore(source,destination):
     # All document paths are rebased; backups are portable between machines.
     with closing(sqlite3.connect(dest/'budget.sqlite3')) as c:
         for did,path in c.execute('SELECT id,local_path FROM documents').fetchall():
-            c.execute('UPDATE documents SET local_path=? WHERE id=?',(str(dest/'originals'/Path(path).name),did))
+            c.execute('UPDATE documents SET local_path=? WHERE id=?',(str(dest/'originals'/PureWindowsPath(path).name),did))
         import json
         for tid,cp in c.execute('SELECT id,checkpoint FROM job_tasks').fetchall():
             obj=json.loads(cp)
             for f in obj.get('files',[]):
-                if f.get('staging'):f['staging']=str(dest/'staging'/Path(f['staging']).name)
+                if f.get('staging'):f['staging']=str(dest/'staging'/PureWindowsPath(f['staging']).name)
             c.execute('UPDATE job_tasks SET checkpoint=? WHERE id=?',(json.dumps(obj,ensure_ascii=False),tid))
         c.commit()
     return dest
@@ -42,7 +42,8 @@ def restore(source,destination):
 if __name__=='__main__':
     import argparse
     p=argparse.ArgumentParser();p.add_argument('action',choices=['create','restore']);p.add_argument('source',nargs='?');p.add_argument('destination',nargs='?');a=p.parse_args()
-    db.init()
-    if a.action=='create':print(backup())
+    if a.action=='create':
+        db.init()
+        print(backup())
     elif not a.source or not a.destination:p.error('restore SOURCE.zip NEW_EMPTY_FOLDER')
     else:print(restore(a.source,a.destination))

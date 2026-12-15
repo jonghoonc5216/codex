@@ -205,6 +205,22 @@ python -m app.jobs
 
 파일 잠금으로 동시 워커 실행을 제한합니다. 업로드와 수집은 즉시 작업 ID를 반환하고 워커가 처리합니다. 일시중지·취소는 진행 중인 한 파일 처리가 끝난 뒤 새 파일 시작을 중단합니다. 이미 저장한 파일을 삭제하지 않습니다. 재시작하면 실행 중이던 작업을 대기로 되돌리고 체크포인트부터 재개합니다. 파일 저장 후 분석 중 중단된 경우 저장 원본으로 분석을 재개합니다.
 
+### 팀용 호스팅 연결
+
+GitHub의 `jonghoonc5216/codex` 저장소에서 Python 웹 서비스를 만들 때 프로젝트 폴더로 `지자체발주계획/budget_search`를 지정합니다. Render에서는 Python 3.12 환경과 다음 빌드·시작 명령을 사용합니다.
+
+```bash
+python -m pip install -r requirements.txt
+python -m app.main --bind 0.0.0.0 --port "$PORT" --web-origin "$RENDER_EXTERNAL_URL" --web-username "$BUDGET_WEB_USERNAME"
+```
+
+- 영구 디스크를 `/var/data`에 연결하고 환경변수 `BUDGET_DATA_DIR`을 `/var/data/budget`으로 설정합니다.
+- `BUDGET_WEB_USERNAME`과 `BUDGET_WEB_PASSWORD`는 호스팅 서비스에서 설정합니다. 비밀번호는 서비스의 비밀값으로 저장합니다.
+- 상태 확인 경로로 `/healthz`를 지정합니다.
+- 기존 자료를 옮길 때는 프로그램의 백업 파일을 새 서버에 비공개로 전송합니다. 최초 실행 전에 비어 있는 데이터 폴더로 `python -m app.backup restore BACKUP.zip /var/data/budget`을 실행하면 원문 경로가 새 서버 기준으로 바뀝니다.
+
+HTTPS 주소에서 로그인과 기존 원문 열기를 확인한 뒤 GitHub Pages의 `/지자체발주계획/`을 새 주소에 연결합니다.
+
 ## 2. 직접 업로드해서 검색하기
 
 1. 상단에서 **연도, 본예산/추경, 추경 회차, 확정/예산안**을 지정합니다. 기본값은 `2027 / 본예산 / 0 / 확정`입니다. 추경은 회차 1 이상을 입력하세요.

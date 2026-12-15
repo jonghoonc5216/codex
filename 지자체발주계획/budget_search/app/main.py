@@ -1,4 +1,4 @@
-"""Loopback HTTP UI and JSON API. python -m app.main [--port 8000]."""
+"""Budget search UI and API. Defaults to a loopback-only server."""
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 from urllib.parse import urlsplit,parse_qs
 from email.parser import BytesParser
@@ -100,9 +100,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500,{'error':str(e)})
     def route(self,method):
         parsed=urlsplit(self.path);path=parsed.path;q=parse_qs(parsed.query)
-        host=self.headers.get('Host','')
-        if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'):
-            return self.send(403,{'error':'로컬 호스트만 허용'})
+        if method=='GET' and path=='/healthz':
+            return self.send(200,{'ok':True})
+        host=self.headers.get('Host','').lower()
+        allowed_hosts={f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'}
+        public_host=getattr(self.server,'web_host',None)
+        if public_host:
+            allowed_hosts.update((public_host,f'{public_host}:443'))
+        if host not in allowed_hosts:
+            return self.send(403,{'error':'등록된 호스트만 허용'})
         web_login=getattr(self.server,'web_login',None)
         if web_login:
             status,retry_after=web_login.check(self.headers.get('Authorization',''))
@@ -286,28 +292,33 @@ def main():
     import argparse
     p=argparse.ArgumentParser()
     p.add_argument('--port',type=int,default=8000)
+    p.add_argument('--bind',choices=('127.0.0.1','0.0.0.0'),default='127.0.0.1')
     p.add_argument('--no-worker',action='store_true')
     p.add_argument('--web-origin')
     p.add_argument('--web-username',default='budget')
     p.add_argument('--web-password-file',type=Path)
     args=p.parse_args()
     web_login=None
-    if args.web_origin or args.web_password_file:
+    web_host=None
+    env_password=os.environ.get('BUDGET_WEB_PASSWORD')
+    if args.bind!='127.0.0.1' or args.web_origin or args.web_password_file or env_password:
         origin=urlsplit(args.web_origin or '')
         if origin.scheme!='https' or not origin.hostname or origin.netloc!=origin.hostname or origin.path or origin.query or origin.fragment:
             p.error('--web-origin에는 https://호스트 형식의 주소가 필요합니다.')
-        if not args.web_password_file or not os.environ.get('BUDGET_DATA_DIR'):
-            p.error('웹 실행에는 비밀번호 파일과 전용 BUDGET_DATA_DIR이 필요합니다.')
+        if not (args.web_password_file or env_password) or not os.environ.get('BUDGET_DATA_DIR'):
+            p.error('웹 실행에는 비밀번호와 전용 BUDGET_DATA_DIR이 필요합니다.')
         if not re.fullmatch(r'[A-Za-z0-9_.-]+',args.web_username):
             p.error('웹 아이디에는 영문, 숫자, 밑줄, 점, 하이픈을 사용할 수 있습니다.')
-        password=args.web_password_file.read_text(encoding='ascii').strip()
-        if len(password)<4:
-            p.error('웹 비밀번호는 4자 이상이어야 합니다.')
+        password=args.web_password_file.read_text(encoding='ascii').strip() if args.web_password_file else env_password
+        if not password.isascii() or len(password)<4:
+            p.error('웹 비밀번호는 영문, 숫자 또는 특수문자를 사용해 4자 이상으로 설정해야 합니다.')
         web_login=WebLogin(args.web_username,password)
+        web_host=origin.hostname
     db.init();stop=threading.Event()
     if not args.no_worker:threading.Thread(target=jobs.worker,args=(stop,),daemon=True).start()
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
+    server=ThreadingHTTPServer((args.bind,args.port),Handler)
     server.web_origin=args.web_origin
+    server.web_host=web_host
     server.web_login=web_login
     print(f'예산서 검색: http://127.0.0.1:{args.port} / Ctrl+C 종료',flush=True)
     try:server.serve_forever()
