@@ -207,6 +207,18 @@ python -m app.jobs
 
 ### 팀용 호스팅 연결
 
+#### Railway 무료 베타
+
+무료 요금제에서 GitHub 저장소의 `main` 브랜치를 연결하고 서비스의 프로젝트 폴더를 `/지자체발주계획/budget_search`로 지정합니다. 공개 도메인을 생성하고 상태 확인 경로로 `/healthz`를 설정합니다.
+
+```bash
+python -m app.main --bind 0.0.0.0 --port "$PORT" --web-origin "https://$RAILWAY_PUBLIC_DOMAIN" --web-username "$BUDGET_WEB_USERNAME"
+```
+
+영구 볼륨을 `/data`에 연결하고 서비스 변수에서 `BUDGET_DATA_DIR=/data/budget`, `BUDGET_WORKERS=1`을 설정합니다. `BUDGET_WEB_USERNAME`과 `BUDGET_WEB_PASSWORD`는 서비스 변수에서 지정합니다. 0.5GB 볼륨의 여유 공간을 확인하면서 소수 기관의 예산서로 먼저 시험합니다. [Railway 무료 요금제](https://docs.railway.com/pricing/free-plan)
+
+#### Render
+
 GitHub의 `jonghoonc5216/codex` 저장소에서 Python 웹 서비스를 만들 때 프로젝트 폴더로 `지자체발주계획/budget_search`를 지정합니다. Render에서는 Python 3.12 환경과 다음 빌드·시작 명령을 사용합니다.
 
 ```bash
