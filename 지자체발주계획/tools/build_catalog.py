@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
+DATA = ROOT / "catalog"
 PROCESSOR = ROOT / "pc" / "budget_search"
 REGIONS = {
     "11": "서울", "26": "부산", "27": "대구", "28": "인천", "29": "광주",

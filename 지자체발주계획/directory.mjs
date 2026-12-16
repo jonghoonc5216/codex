@@ -114,7 +114,7 @@ function shareFilters() {
 }
 
 async function init() {
-  const response = await fetch(new URL('./data/catalog.json', import.meta.url));
+  const response = await fetch(new URL('./catalog/catalog.json', import.meta.url));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const { agencies, regions, registryDate, listingDate, sources } = await response.json();
   const collator = new Intl.Collator('ko-KR');
