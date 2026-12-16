@@ -1,0 +1,54 @@
+.budget-pc-links {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.budget-pc-links > div {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.budget-pc-links a,
+.budget-pc-links button {
+  color: white;
+  font-size: 12px;
+}
+
+.budget-pc-links button {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+}
+
+#pcHelp {
+  width: min(650px, 94vw);
+}
+
+#pcHelp li {
+  margin-bottom: 8px;
+  line-height: 1.7;
+}
+
+#pcHelp form {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  header {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .budget-pc-links {
+    justify-items: start;
+  }
+
+  .budget-pc-links > div {
+    justify-content: start;
+  }
+}
