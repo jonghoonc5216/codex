@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:8765; object-src 'none'; base-uri 'none';">
+  <title>L-지적검토 웹</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="L-지적검토 처음 화면">
+        <span class="brand-icon" aria-hidden="true">L</span>
+        <strong>L-지적검토</strong>
+      </a>
+      <span class="local" id="connectionLabel"><span aria-hidden="true"></span> 이 PC에서 처리</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <h1>편입토지 검토</h1>
+      <p>대상지 DXF에서 편입 필지를 찾아 토지조서와 현황도를 작성합니다.</p>
+    </div>
+
+    <section class="card connection" id="connection" aria-labelledby="connectionTitle" hidden>
+      <div class="card-head">
+        <div>
+          <h2 id="connectionTitle">PC 도구 연결</h2>
+          <p class="muted" id="connectionHelp" aria-live="polite">Windows용 도구를 실행한 뒤 연결 확인을 누르세요.</p>
+        </div>
+        <div class="connection-actions">
+          <a class="button secondary" href="./download/L-Jijeok-PC.zip" download>PC 도구 다운로드</a>
+          <button class="button primary" id="connect" type="button">연결 확인</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="layout">
+      <div class="input-column">
+        <section class="card" aria-labelledby="inputTitle">
+          <h2 id="inputTitle">대상지 도면</h2>
+          <label class="drop" id="drop">
+            <input type="file" id="file" accept=".dxf">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong id="fileName">DXF 파일 선택</strong>
+            <span class="muted" id="fileHint">여기에 파일을 끌어다 놓을 수도 있습니다.</span>
+          </label>
+          <button class="button secondary full" id="analyze" type="button" disabled>도면 분석</button>
+        </section>
+
+        <section class="card" aria-labelledby="settingsTitle">
+          <h2 id="settingsTitle">조회 및 저장 설정</h2>
+          <div class="fields">
+            <label class="check" id="savedLabel" hidden>
+              <input type="checkbox" id="useSaved">
+              기존 프로그램의 V-World 설정 사용
+            </label>
+            <label class="field" id="keyLabel">
+              <span>V-World API 키</span>
+              <input id="apiKey" type="password" maxlength="500" placeholder="개인 API 키 입력" autocomplete="off">
+            </label>
+            <details class="domain">
+              <summary>V-World 등록 도메인 설정</summary>
+              <label class="field">
+                <span class="sr-only">V-World 등록 도메인</span>
+                <input id="domain" type="text" maxlength="500" placeholder="등록 도메인 (선택)" autocomplete="off">
+              </label>
+            </details>
+            <label class="field">
+              <span>결과 파일명</span>
+              <input id="outputName" type="text" maxlength="100" value="편입토지조서" autocomplete="off">
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div class="output-column">
+        <section class="card map-card" aria-labelledby="mapTitle">
+          <div class="card-head">
+            <div>
+              <h2 id="mapTitle">도면 미리보기</h2>
+              <p class="muted" id="mapNote">구역계와 편입 필지 경계를 확인합니다.</p>
+            </div>
+            <div class="map-tools" id="mapTools" hidden>
+              <button id="zoomOut" type="button" aria-label="도면 축소">−</button>
+              <button id="zoomIn" type="button" aria-label="도면 확대">+</button>
+              <button id="fitMap" type="button">맞춤</button>
+            </div>
+          </div>
+          <div class="drawing" id="drawing">
+            <canvas id="map" aria-label="대상지 구역계와 편입 필지의 도면 미리보기" role="img" hidden></canvas>
+            <div class="map-placeholder" id="mapPlaceholder">
+              <span class="map-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
+              도면을 분석하면 여기에 표시됩니다.
+            </div>
+          </div>
+          <div class="legend" aria-label="도면 범례">
+            <span><i class="site"></i>구역계</span>
+            <span><i class="included"></i>편입 필지</span>
+            <span><i class="parcel"></i>주변 필지</span>
+          </div>
+          <dl class="metrics" aria-label="도면 분석 결과">
+            <div><dt>구역계</dt><dd id="siteCount">—</dd></div>
+            <div><dt>편입 필지</dt><dd id="parcelCount">—</dd></div>
+            <div><dt>행정구역</dt><dd id="regionCount">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card" aria-labelledby="regionTitle">
+          <div class="card-head region-head">
+            <div>
+              <h2 id="regionTitle">행정구역 코드</h2>
+              <p class="muted" id="regionNote">도면 분석 후 법정동코드 10자리를 조회하거나 직접 입력하세요.</p>
+            </div>
+            <button class="button secondary" id="resolve" type="button" disabled>코드 자동 확인</button>
+          </div>
+          <div class="table-scroll" id="regionTable" hidden>
+            <table>
+              <thead>
+                <tr><th scope="col">행정구역</th><th scope="col">필지</th><th scope="col">법정동코드</th></tr>
+              </thead>
+              <tbody id="regionRows"></tbody>
+            </table>
+          </div>
+          <p class="notice" id="unassigned" hidden></p>
+          <details class="warning-details" id="codeWarnings" hidden>
+            <summary>자동 확인 메시지</summary>
+            <ul></ul>
+          </details>
+          <div class="generate-row">
+            <button class="button primary" id="generate" type="button" disabled>신규 파일 생성 <span aria-hidden="true">→</span></button>
+          </div>
+        </section>
+
+        <section class="card" id="results" aria-labelledby="resultTitle" hidden>
+          <div class="card-head result-head">
+            <div>
+              <h2 id="resultTitle">검토 결과</h2>
+              <p class="muted" id="resultNote"></p>
+            </div>
+            <a class="button primary" id="zipDownload" download>전체 ZIP 다운로드</a>
+          </div>
+          <ul class="downloads" id="downloadList"></ul>
+          <details class="warning-details" id="resultWarnings" hidden>
+            <summary>V-World 조회 메시지</summary>
+            <ul></ul>
+          </details>
+        </section>
+
+        <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+      </div>
+    </div>
+    <footer>(주)삼안 국토개발본부</footer>
+  </main>
+</body>
+</html>

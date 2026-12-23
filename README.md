@@ -2,6 +2,8 @@
 
 [업무도구 열기](https://jonghoonc5216.github.io/codex/) · 웹 버전 5.1.2
 
+[L-지적검토 웹](https://jonghoonc5216.github.io/codex/지적검토/)에서 대상지 DXF를 분석하고 편입토지조서와 현황도를 내려받을 수 있습니다.
+
 ## 실행 위치
 
 | 기능 | 실행·저장 위치 |
