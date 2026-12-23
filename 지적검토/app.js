@@ -117,7 +117,7 @@ function renderAnalysis(result) {
   byId("parcelCount").textContent = number.format(summary.included_count);
   byId("regionCount").textContent = number.format(result.regions.length);
   note.textContent = result.regions.length
-    ? "확인된 코드를 검토하고 빈칸은 법정동코드 10자리를 입력하세요."
+    ? "법정동코드 10자리 확인 또는 직접 입력"
     : "행정구역을 배정하지 못했습니다. 도면의 연속도_행정구역_리 레이어를 확인하세요.";
   unassigned.hidden = !summary.missing_admin_count;
   unassigned.textContent = `행정구역을 배정하지 못한 필지가 ${number.format(summary.missing_admin_count)}개 있습니다.`;
@@ -164,7 +164,7 @@ function setFile(file) {
   byId("unassigned").hidden = true;
   byId("results").hidden = true;
   byId("regionRows").replaceChildren();
-  byId("regionNote").textContent = "도면 분석 후 법정동코드 10자리를 조회하거나 직접 입력하세요.";
+  byId("regionNote").textContent = "분석 후 법정동코드 10자리 확인";
   for (const id of ["siteCount", "parcelCount", "regionCount"]) byId(id).textContent = "—";
   warnings("codeWarnings", []);
   showStatus("");

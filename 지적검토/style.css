@@ -97,6 +97,9 @@ h1, h2, p { margin: 0; }
 .metrics dt { color: var(--muted); font-size: 12px; }
 .metrics dd { margin: 3px 0 0; font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
+.region-card { padding-block: 14px; }
+.region-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; }
+.region-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .table-scroll { overflow-x: auto; margin-top: 12px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
 th, td { padding: 8px 10px; border-bottom: 1px solid #e5ebe3; }
@@ -106,7 +109,6 @@ td:last-child { width: 148px; }
 .code { max-width: 128px; width: 100%; font-variant-numeric: tabular-nums; }
 .notice, .warning-details { background: #fbf6e7; color: #655421; border-radius: 8px; padding: 9px 11px; margin-top: 10px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .warning-details ul { padding-left: 18px; margin: 7px 0 0; }
-.generate-row { display: flex; justify-content: flex-end; margin-top: 16px; }
 .downloads { list-style: none; padding: 0; margin: 15px 0 0; }
 .downloads li + li { border-top: 1px solid #e5ebe3; }
 .downloads a { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 5px; font-size: 13px; color: var(--green); text-decoration: none; overflow-wrap: anywhere; }
@@ -127,6 +129,7 @@ footer { color: var(--muted); text-align: right; margin: 26px 0; font-size: 12px
   .layout { grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: 12px; }
   .card { padding: 16px; }
   .input-column, .output-column { gap: 12px; }
+  .region-head { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 680px) {
@@ -138,7 +141,6 @@ footer { color: var(--muted); text-align: right; margin: 26px 0; font-size: 12px
   .workspace { padding-top: 12px; }
   .card-head { flex-wrap: wrap; }
   .drawing { min-height: 240px; height: 68vw; max-height: 340px; }
-  .generate-row .button { width: 100%; }
   td, th { padding-inline: 6px; }
   td:last-child { min-width: 110px; }
 }

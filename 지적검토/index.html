@@ -105,13 +105,14 @@
           </dl>
         </section>
 
-        <section class="card" aria-labelledby="regionTitle">
-          <div class="card-head region-head">
-            <div>
-              <h2 id="regionTitle">행정구역 코드</h2>
-              <p class="muted" id="regionNote">도면 분석 후 법정동코드 10자리를 조회하거나 직접 입력하세요.</p>
+        <section class="card region-card" aria-labelledby="regionTitle">
+          <div class="region-head">
+            <h2 id="regionTitle">행정구역 코드</h2>
+            <p class="muted" id="regionNote">분석 후 법정동코드 10자리 확인</p>
+            <div class="region-actions">
+              <button class="button secondary" id="resolve" type="button" disabled>코드 자동 확인</button>
+              <button class="button primary" id="generate" type="button" disabled>신규 파일 생성 <span aria-hidden="true">→</span></button>
             </div>
-            <button class="button secondary" id="resolve" type="button" disabled>코드 자동 확인</button>
           </div>
           <div class="table-scroll" id="regionTable" hidden>
             <table>
@@ -126,9 +127,6 @@
             <summary>자동 확인 메시지</summary>
             <ul></ul>
           </details>
-          <div class="generate-row">
-            <button class="button primary" id="generate" type="button" disabled>신규 파일 생성 <span aria-hidden="true">→</span></button>
-          </div>
         </section>
 
         <section class="card" id="results" aria-labelledby="resultTitle" hidden>
