@@ -11,33 +11,29 @@
 <body>
   <header class="header">
     <div class="shell header-inner">
-      <a class="brand" href="./" aria-label="L-지적검토 처음 화면">
-        <span class="brand-icon" aria-hidden="true">L</span>
-        <strong>L-지적검토</strong>
-      </a>
-      <span class="local" id="connectionLabel"><span aria-hidden="true"></span> 이 PC에서 처리</span>
+      <div class="header-copy">
+        <h1>
+          <a class="brand" href="./" aria-label="L-지적검토 처음 화면">
+            <span class="brand-icon" aria-hidden="true">L</span>
+            L-지적검토
+          </a>
+        </h1>
+        <p class="header-description">대상지 DXF에서 편입 필지를 찾아 토지조서와 현황도를 작성합니다.</p>
+      </div>
+      <div class="header-connection">
+        <div class="connection-toolbar">
+          <span class="local" id="connectionLabel" role="status"><span aria-hidden="true"></span> 이 PC에서 처리</span>
+          <div class="connection-actions" id="connection" hidden>
+            <a class="button connection-download" href="./download/L-Jijeok-PC.zip" download>PC 도구 다운로드</a>
+            <button class="button connection-check" id="connect" type="button" aria-describedby="connectionHelp">연결 확인</button>
+          </div>
+        </div>
+        <p class="connection-help" id="connectionHelp" hidden>Windows용 도구를 실행한 뒤 연결 확인을 누르세요.</p>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <div class="intro">
-      <h1>편입토지 검토</h1>
-      <p>대상지 DXF에서 편입 필지를 찾아 토지조서와 현황도를 작성합니다.</p>
-    </div>
-
-    <section class="card connection" id="connection" aria-labelledby="connectionTitle" hidden>
-      <div class="card-head">
-        <div>
-          <h2 id="connectionTitle">PC 도구 연결</h2>
-          <p class="muted" id="connectionHelp" aria-live="polite">Windows용 도구를 실행한 뒤 연결 확인을 누르세요.</p>
-        </div>
-        <div class="connection-actions">
-          <a class="button secondary" href="./download/L-Jijeok-PC.zip" download>PC 도구 다운로드</a>
-          <button class="button primary" id="connect" type="button">연결 확인</button>
-        </div>
-      </div>
-    </section>
-
+  <main class="shell workspace">
     <div class="layout">
       <div class="input-column">
         <section class="card" aria-labelledby="inputTitle">

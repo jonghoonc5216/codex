@@ -17,27 +17,30 @@ a { color: inherit; }
 button, input { font: inherit; }
 button, summary, a[download] { cursor: pointer; }
 :focus-visible { outline: 3px solid #55855b; outline-offset: 3px; }
-.shell { width: min(1180px, calc(100% - 64px)); margin-inline: auto; }
+.shell { width: calc(100% - 48px); margin-inline: auto; }
 .header { background: #1c3329; color: #f2f7ef; }
-.header-inner { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand { display: inline-flex; align-items: center; gap: 12px; font-size: 18px; letter-spacing: -.025em; text-decoration: none; }
+.header-inner { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-block: 8px; }
+.header-copy { display: flex; align-items: center; gap: 18px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 18px; letter-spacing: -.025em; text-decoration: none; white-space: nowrap; }
 .brand-icon { width: 33px; height: 33px; border-radius: 10px; display: grid; place-items: center; background: var(--lime); color: #213c27; font-size: 21px; font-weight: 800; }
+.header-description { color: #d3dfd4; font-size: 13px; line-height: 1.5; }
+.header-connection { flex: 0 0 auto; }
+.connection-toolbar, .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.connection-toolbar { justify-content: flex-end; gap: 8px 14px; }
 .local { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #d3dfd4; white-space: nowrap; }
 .local span { width: 7px; height: 7px; border-radius: 50%; background: #c7ed91; }
+.connection-help { color: #d3dfd4; font-size: 11px; line-height: 1.4; text-align: right; padding-top: 4px; }
+.header :focus-visible { outline-color: var(--lime); }
 
-.intro { margin: 32px 0 26px; }
 h1, h2, p { margin: 0; }
-h1 { font-size: clamp(31px, 4vw, 46px); line-height: 1.24; letter-spacing: -.06em; }
-.intro p { margin-top: 9px; color: var(--muted); line-height: 1.6; }
-.layout { display: grid; grid-template-columns: minmax(260px, 335px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.workspace { padding-top: 18px; }
+.layout { display: grid; grid-template-columns: 335px minmax(0, 1fr); gap: 20px; align-items: start; }
 .input-column, .output-column { display: grid; gap: 16px; min-width: 0; }
 .card { border: 1px solid var(--line); border-radius: 16px; background: #fff; padding: 22px; box-shadow: 0 2px 4px #18372907; min-width: 0; }
 .card h2 { font-size: 19px; line-height: 1.4; letter-spacing: -.035em; }
 .card-head { display: flex; justify-content: space-between; align-items: start; gap: 14px; }
 .muted { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .card-head .muted { margin-top: 4px; }
-.connection { margin-bottom: 16px; }
-.connection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .drop { min-height: 147px; margin: 15px 0 12px; position: relative; border: 1px dashed #9eb59f; border-radius: 12px; display: grid; align-content: center; justify-items: center; gap: 7px; padding: 15px; text-align: center; background: #f7faf6; cursor: pointer; }
 .drop:hover, .drop.is-dragging { border-color: var(--green); background: #eef6e9; }
@@ -53,6 +56,12 @@ h1 { font-size: clamp(31px, 4vw, 46px); line-height: 1.24; letter-spacing: -.06e
 .secondary:hover:not(:disabled) { background: #e8f1e5; }
 .primary:hover:not(:disabled) { background: #346149; }
 .button:disabled { background: #f0f2ef; color: #777f77; border-color: #e5e9e4; cursor: default; }
+.connection-actions .button { min-height: 32px; padding: 5px 10px; font-size: 12px; }
+.connection-download { border-color: #719080; color: #f2f7ef; }
+.connection-download:hover { background: #304e3e; }
+.connection-check { background: var(--lime); color: #213c27; }
+.connection-check:hover:not(:disabled) { background: #e1f6cb; }
+.connection-check:disabled { background: #304e3e; color: #c1d1c4; border-color: #719080; }
 .primary span { color: var(--lime); font-size: 16px; line-height: 1; }
 .primary:disabled span { color: currentColor; }
 .fields { margin-top: 14px; display: grid; gap: 13px; }
@@ -68,7 +77,7 @@ h1 { font-size: clamp(31px, 4vw, 46px); line-height: 1.24; letter-spacing: -.06e
 .map-tools { display: flex; gap: 4px; }
 .map-tools button { min-height: 33px; min-width: 33px; padding: 0 7px; border-radius: 7px; border: 1px solid #dae4d8; background: #fff; color: var(--green); font-size: 13px; }
 .map-tools button:hover { background: #e8f1e5; }
-.drawing { position: relative; min-height: 280px; height: clamp(280px, 32vw, 380px); overflow: hidden; margin-top: 14px; border: 1px solid #dce6d9; border-radius: 12px; background-color: #edf3e9; background-image: linear-gradient(#7a9a7a1c 1px, transparent 1px), linear-gradient(90deg, #7a9a7a1c 1px, transparent 1px); background-size: 22px 22px; }
+.drawing { position: relative; height: max(280px, calc(100dvh - 490px)); overflow: hidden; margin-top: 14px; border: 1px solid #dce6d9; border-radius: 12px; background-color: #edf3e9; background-image: linear-gradient(#7a9a7a1c 1px, transparent 1px), linear-gradient(90deg, #7a9a7a1c 1px, transparent 1px); background-size: 22px 22px; }
 .drawing canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
 .drawing canvas.is-panning { cursor: grabbing; }
 .map-placeholder { height: 100%; display: grid; align-content: center; justify-items: center; padding: 12px; text-align: center; gap: 21px; color: #4a6553; font-size: 13px; }
@@ -112,6 +121,9 @@ footer { color: var(--muted); text-align: right; margin: 26px 0; font-size: 12px
 
 @media (max-width: 840px) {
   .shell { width: calc(100% - 36px); }
+  .header-inner { gap: 12px; }
+  .header-copy { flex-wrap: wrap; gap: 4px 12px; }
+  .header-connection { max-width: 54%; }
   .layout { grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: 12px; }
   .card { padding: 16px; }
   .input-column, .output-column { gap: 12px; }
@@ -119,8 +131,11 @@ footer { color: var(--muted); text-align: right; margin: 26px 0; font-size: 12px
 
 @media (max-width: 680px) {
   .layout { grid-template-columns: 1fr; }
-  .intro { margin-block: 24px 19px; }
-  .header-inner { min-height: 55px; }
+  .header-inner { display: grid; padding-block: 10px; }
+  .header-connection { max-width: none; }
+  .connection-toolbar { justify-content: flex-start; }
+  .connection-help { text-align: left; }
+  .workspace { padding-top: 12px; }
   .card-head { flex-wrap: wrap; }
   .drawing { min-height: 240px; height: 68vw; max-height: 340px; }
   .generate-row .button { width: 100%; }

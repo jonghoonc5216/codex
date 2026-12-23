@@ -339,6 +339,7 @@ function showConnection(connected) {
   const label = byId("connectionLabel");
   label.lastChild.textContent = connected ? " PC 도구 연결됨" : " PC 도구 연결 필요";
   byId("connection").hidden = !published || connected;
+  byId("connectionHelp").hidden = !published || connected;
 }
 
 async function connect() {
@@ -357,7 +358,7 @@ async function connect() {
     showStatus("");
   } catch {
     state.connected = false;
-    byId("connectionHelp").textContent = "압축을 풀고 L-Jijeok-PC.exe를 실행하세요. 브라우저가 로컬 네트워크 연결 권한을 요청하면 허용한 뒤 다시 확인하세요.";
+    byId("connectionHelp").textContent = "압축을 풀어 실행하고 브라우저가 로컬 연결 권한을 요청하면 허용하세요.";
     if (!published) showStatus("PC 도구 실행 창을 확인해주세요.", "error");
   } finally {
     showConnection(state.connected);
