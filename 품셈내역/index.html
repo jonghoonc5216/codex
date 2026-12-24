@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>L-품셈내역</title>
+  <link rel="icon" href="../assets/saman-symbol.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="frame brand">
+    <img src="../assets/saman-symbol.svg" alt="" width="28" height="28">
+    <h1>L-품셈내역</h1>
+    <span class="version">웹 · v1.3.0</span>
+  </div>
+</header>
+<main class="frame">
+  <form id="workspace">
+    <fieldset id="inputs">
+      <legend class="sr-only">변환 설정</legend>
+      <div class="layout">
+        <div>
+          <section>
+            <h2>사업 정보</h2>
+            <div class="fields project">
+              <label class="wide">용역명<input name="service_name" maxlength="200"></label>
+              <label class="wide">사업위치<input name="project_location" maxlength="200"></label>
+              <label>사업면적 (㎡)<input name="project_area" inputmode="decimal"></label>
+              <label>기준년도<input name="base_year" inputmode="numeric" maxlength="4"></label>
+              <label>발주처<input name="client_name" maxlength="120"></label>
+              <label>과업기간 (개월)<input name="project_period" type="number" min="0" max="1200" step="1"></label>
+            </div>
+          </section>
+          <section>
+            <h2>작업량 보정</h2>
+            <div class="fields factor">
+              <label class="accent">대상면적 (㎡)<input name="area" value="10,000" inputmode="decimal" required></label>
+              <label class="accent">기준면적 (㎡)<input name="base_area" value="100,000" inputmode="decimal" required></label>
+              <label>승수<input name="exponent" type="number" value="0.6" step="any" required></label>
+              <label>작업량 계수<output id="base-factor">0.25</output></label>
+              <label>환산계수1<input name="conversion_factor1" type="number" value="1" min="0" step="any" required></label>
+              <label>환산계수2<input name="conversion_factor2" type="number" value="1" min="0" step="any" required></label>
+              <label>적용비율 (%)<input name="ratio" type="number" value="100" min="0" step="any" required></label>
+              <label>적용 보정계수<output id="applied-factor">0.25</output></label>
+            </div>
+          </section>
+          <section>
+            <h2>실시설계</h2>
+            <div class="fields design">
+              <label>추가 양식<select name="optional"><option value="">선택 안 함</option><option value="interpolation">기본 및 실시설계 (직선보간법)</option></select></label>
+              <label id="construction" hidden>공사비 (원)<input name="construction_cost" inputmode="numeric"></label>
+            </div>
+          </section>
+        </div>
+        <div>
+          <section>
+            <div class="section-head"><h2>변환 대상 PDF <span class="count" id="file-count">0</span></h2><button type="button" id="clear-files" class="quiet" disabled>목록 비우기</button></div>
+            <div class="drop" id="drop">
+              <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden>
+              <button type="button" id="add-files">PDF 추가</button>
+            </div>
+            <ol class="files" id="files" aria-label="PDF 변환 순서"></ol>
+          </section>
+          <section>
+            <h2>엑셀 내보내기</h2>
+            <div class="template">
+              <input id="template-input" type="file" accept=".zip,application/zip" hidden>
+              <button type="button" id="choose-template">양식 ZIP 선택</button>
+              <span id="template-name">선택된 양식 없음</span>
+            </div>
+            <label>저장명칭<input name="output" value="(주)삼안 국토개발본부 용역내역서" maxlength="120" required></label>
+          </section>
+          <section>
+            <div class="section-head"><h2>노임단가 <small>건설 부문</small></h2><label class="year"><span class="sr-only">노임단가 기준연도</span><select id="labor-year" name="labor_year"></select></label></div>
+            <div id="rates" class="fields rates"></div>
+          </section>
+        </div>
+      </div>
+    </fieldset>
+    <footer class="actions">
+      <div class="feedback">
+        <div class="status"><span id="status" role="status">대기 중</span><time id="elapsed">00:00</time></div>
+        <progress id="progress" max="100" value="0" aria-label="변환 진행률"></progress>
+        <p id="error" role="alert" hidden></p>
+      </div>
+      <button type="button" id="cancel" hidden>취소</button>
+      <button type="submit" class="primary" id="convert">변환 실행</button>
+    </footer>
+  </form>
+  <div class="footer">(주)삼안 국토개발본부</div>
+</main>
+<dialog id="complete">
+  <h2>변환 완료</h2>
+  <p id="result"></p>
+  <details id="warnings" hidden><summary>PDF 확인 사항</summary><ul id="warning-list"></ul></details>
+  <div class="dialog-actions"><form method="dialog"><button>닫기</button></form><a class="primary button" id="download">엑셀 다운로드</a></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,57 @@
+const runtime = 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/';
+let engine;
+
+async function init() {
+  importScripts(runtime + 'pyodide.js');
+  const python = await loadPyodide({ indexURL: runtime });
+  await python.loadPackage(['micropip', 'cryptography', 'charset-normalizer']);
+  await python.runPythonAsync(`
+import micropip
+await micropip.install(["pdfminer.six==20260107", "pdfplumber==0.11.10",
+                       "openpyxl==3.1.5", "et_xmlfile==2.0.0"], deps=False)
+`);
+  for (const name of ['converter.py', 'browser_engine.py']) {
+    const response = await fetch(new URL(name, self.location.href));
+    if (!response.ok) throw new Error('변환 코드 파일을 불러오지 못했습니다.');
+    python.FS.writeFile('/' + name, new Uint8Array(await response.arrayBuffer()));
+  }
+  python.runPython('import sys; sys.path.insert(0, "/"); import browser_engine');
+  return python;
+}
+
+self.onmessage = async ({data}) => {
+  let python;
+  try {
+    self.postMessage({kind:'progress', percent:0, message:'변환 엔진 준비 중'});
+    engine ??= init().catch(error => { engine = undefined; throw error; });
+    python = await engine;
+  } catch (error) {
+    console.error(error);
+    self.postMessage({kind:'error', message:'변환 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.'});
+    return;
+  }
+  try {
+    python.globals.set('web_progress', (percent, message) => self.postMessage({kind:'progress', percent, message}));
+    python.FS.writeFile('/templates.zip', new Uint8Array(await data.template.arrayBuffer()));
+    for (let i = 0; i < data.files.length; i += 1) {
+      python.FS.writeFile('/input-' + i, new Uint8Array(await data.files[i].arrayBuffer()));
+    }
+    python.globals.set('web_request', JSON.stringify({options:data.options, names:data.files.map(file => file.name)}));
+    const result = JSON.parse(python.runPython('browser_engine.convert(web_request, web_progress)'));
+    if (result.error) {
+      self.postMessage({kind:'error', message:result.error});
+    } else {
+      const bytes = python.FS.readFile('/result.xlsx');
+      self.postMessage({kind:'done', bytes, ...result}, [bytes.buffer]);
+    }
+  } catch (error) {
+    console.error(error);
+    self.postMessage({kind:'error', message:'변환하지 못했습니다. PDF와 양식 파일을 다시 선택해 주세요.'});
+  } finally {
+    python.globals.delete('web_progress');
+    python.globals.delete('web_request');
+    for (const name of ['/templates.zip', '/result.xlsx', ...data.files.map((_, i) => '/input-' + i)]) {
+      if (python.FS.analyzePath(name).exists) python.FS.unlink(name);
+    }
+  }
+};
