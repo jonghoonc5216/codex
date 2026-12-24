@@ -47,31 +47,17 @@
         <section class="card" aria-labelledby="settingsTitle">
           <h2 id="settingsTitle">조회 및 저장 설정</h2>
           <div class="fields">
-            <label class="check" id="savedLabel" hidden>
-              <input type="checkbox" id="useSaved">
-              기존 프로그램의 V-World 설정 사용
-            </label>
-            <label class="field" id="keyLabel">
+            <label class="field">
               <span>V-World API 키</span>
               <input id="apiKey" type="password" maxlength="500" placeholder="개인 API 키 입력" autocomplete="off">
             </label>
-            <div class="key-preference">
-              <label class="check">
-                <input type="checkbox" id="rememberKey" aria-describedby="keyStatus">
-                브이월드 키 저장
-              </label>
-              <p class="muted" id="keyStatus" role="status">현재 Windows 사용자 계정에 저장</p>
-            </div>
-            <details class="domain">
-              <summary>V-World 등록 도메인 (선택)</summary>
-              <label class="field">
-                <span class="sr-only">V-World 등록 도메인</span>
-                <input id="domain" type="text" maxlength="500" placeholder="키 발급 시 등록한 서비스 주소" aria-describedby="domainHelp" autocomplete="off">
-              </label>
-              <p id="domainHelp">키에 특정 서비스 주소를 등록한 경우에만 입력하세요. 일반 조회가 되면 비워 두세요.</p>
-            </details>
+            <label class="check">
+              <input type="checkbox" id="rememberKey">
+              브이월드 키 저장
+            </label>
+            <p class="sr-only" id="keyStatus" role="status"></p>
             <label class="field">
-              <span>결과 파일명</span>
+              <span>저장파일명</span>
               <input id="outputName" type="text" maxlength="100" value="편입토지조서" autocomplete="off">
             </label>
           </div>
@@ -79,6 +65,25 @@
         <section class="card region-card" aria-labelledby="regionTitle">
           <h2 id="regionTitle">행정구역 코드</h2>
           <p class="muted region-note" id="regionNote">분석 후 법정동코드 10자리 확인</p>
+          <details class="admin-edit" id="adminEdit" hidden>
+            <summary>행정구역명 직접 입력</summary>
+            <label class="field">
+              <span>시·도, 시·군·구 및 동·리</span>
+              <input id="adminName" type="text" maxlength="120" placeholder="예: 강원특별자치도 횡성군 안흥면 안흥리">
+            </label>
+            <label class="field">
+              <span>적용 대상</span>
+              <select id="adminScope">
+                <option value="assign-unassigned">미배정 필지</option>
+                <option value="assign-selected">도면에서 선택한 필지</option>
+                <option value="assign-all">모든 편입 필지</option>
+              </select>
+            </label>
+            <div class="edit-actions">
+              <button class="button secondary" id="assignAdmin" type="button" disabled>적용</button>
+              <button class="button secondary" id="restoreAdmin" type="button" disabled>선택 필지 도면값 복원</button>
+            </div>
+          </details>
           <button class="button secondary full" id="resolve" type="button" disabled>코드 자동 확인</button>
           <div class="table-scroll" id="regionTable" hidden>
             <table>
@@ -115,18 +120,54 @@
               <span><i class="site"></i>구역계</span>
               <span><i class="included"></i>편입 필지</span>
               <span><i class="parcel"></i>주변 필지</span>
+              <span id="excludedLegend" hidden><i class="excluded"></i>제외 필지</span>
             </div>
             <dl class="metrics" aria-label="도면 분석 결과">
               <div><dt>구역계</dt><dd id="siteCount">—</dd></div>
               <div><dt>편입 필지</dt><dd id="parcelCount">—</dd></div>
               <div><dt>행정구역</dt><dd id="regionCount">—</dd></div>
+              <div id="excludedMetric" hidden><dt>제외</dt><dd id="excludedCount">0</dd></div>
             </dl>
           </div>
-          <div class="drawing" id="drawing">
-            <canvas id="map" aria-label="대상지 구역계와 편입 필지의 도면 미리보기" role="img" hidden></canvas>
-            <div class="map-placeholder" id="mapPlaceholder">
-              <span class="map-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
-              도면을 분석하면 여기에 표시됩니다.
+          <div class="map-body">
+            <aside class="layer-panel" aria-labelledby="layerTitle">
+              <h3 id="layerTitle">DXF 레이어</h3>
+              <p class="muted" id="layerPlaceholder">DXF를 분석하면 레이어를 확인할 수 있습니다.</p>
+              <div id="layerSettings" hidden>
+                <label class="field">
+                  <span>구역계로 인식할 레이어</span>
+                  <select id="boundaryLayer"></select>
+                </label>
+                <details class="layer-roles">
+                  <summary>지적·행정구역 레이어 지정</summary>
+                  <label class="field"><span>지적 경계</span><select id="parcelLayer"></select></label>
+                  <label class="field"><span>지번 문자</span><select id="labelLayer"></select></label>
+                  <label class="field"><span>도면 행정구역</span><select id="adminLayer"></select></label>
+                </details>
+                <button class="button secondary full" id="applyLayers" type="button" disabled>레이어 적용</button>
+                <details class="layer-list" open>
+                  <summary id="layerCount">레이어 목록</summary>
+                  <ul id="layerRows"></ul>
+                </details>
+              </div>
+            </aside>
+            <div class="map-viewport">
+              <div class="drawing" id="drawing">
+                <canvas id="map" aria-label="대상지 구역계와 편입 필지의 도면 미리보기" role="img" hidden></canvas>
+                <div class="map-placeholder" id="mapPlaceholder">
+                  <span class="map-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span id="mapPlaceholderMessage">도면을 분석하면 여기에 표시됩니다.</span>
+                </div>
+              </div>
+              <div class="parcel-tools" id="parcelTools" hidden>
+                <label class="check"><input type="checkbox" id="showLabels" checked>지번 문자</label>
+                <label class="sr-only" for="parcelPicker">편입 필지 선택</label>
+                <select id="parcelPicker"><option value="">편입 필지 선택</option></select>
+                <span class="muted" id="parcelSelection" aria-live="polite"></span>
+                <button class="button secondary" id="excludeParcel" type="button" disabled>편입 제외</button>
+                <button class="button secondary" id="includeParcel" type="button" disabled>편입 복원</button>
+                <button class="button secondary" id="clearSelection" type="button" disabled>선택 해제</button>
+              </div>
             </div>
           </div>
         </section>

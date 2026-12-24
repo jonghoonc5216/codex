@@ -1209,7 +1209,9 @@ def polygon_identity(vertices: list[Point]) -> tuple[tuple[float, float], ...]:
     return tuple((round(x, 3), round(y, 3)) for x, y in clean_polygon(vertices))
 
 
-def read_admin_regions_from_dxf(path: Path) -> dict:
+def read_admin_regions_from_dxf(path: Path, admin_layer: str = ADMIN_REGION_LAYER) -> dict:
+    if not admin_layer:
+        return {"layer": "", "regions": [], "texts": [], "text_count": 0, "region_count": 0}
     lines = read_text_lines(path)
     raw_regions: list[dict] = []
     texts: list[dict] = []
@@ -1217,7 +1219,7 @@ def read_admin_regions_from_dxf(path: Path) -> dict:
 
     for _, _, entity_type, entity in iter_dxf_entities(lines):
         layer = entity_layer(entity)
-        if layer != ADMIN_REGION_LAYER:
+        if layer != admin_layer:
             continue
         if entity_type == "LWPOLYLINE":
             vertices, _ = extract_lwpolyline_vertices_with_meta(entity)
@@ -1267,7 +1269,7 @@ def read_admin_regions_from_dxf(path: Path) -> dict:
             }
         ]
     return {
-        "layer": ADMIN_REGION_LAYER,
+        "layer": admin_layer,
         "regions": regions,
         "texts": texts,
         "text_count": len(texts),
@@ -1353,6 +1355,10 @@ def assign_site_boundary_text_names(site_boundaries: list[dict], site_texts: lis
 
 def read_dxf_cadastral_components(
     path: Path,
+    *,
+    boundary_layer: str = "",
+    parcel_layer: str = "연속지적도",
+    label_layer: str = "연속지적도",
 ) -> tuple[list[dict], list[CadastralParcel], dict[str, list[int]]]:
     lines = read_text_lines(path)
     site_boundaries: list[dict] = []
@@ -1360,10 +1366,13 @@ def read_dxf_cadastral_components(
     texts: list[CadastralText] = []
     site_texts: list[CadastralText] = []
 
+    def is_boundary(layer: str) -> bool:
+        return layer == boundary_layer if boundary_layer else is_site_boundary_layer(layer)
+
     def add_polygon_entity(layer: str, vertices: list[Point]) -> None:
         if len(vertices) < 3:
             return
-        if is_site_boundary_layer(layer):
+        if is_boundary(layer):
             site_boundaries.append(
                 {
                     "name": f"{layer}_{len(site_boundaries) + 1}",
@@ -1374,7 +1383,7 @@ def read_dxf_cadastral_components(
                     "order": len(site_boundaries) + 1,
                 }
             )
-        elif layer == "연속지적도":
+        elif layer == parcel_layer:
             parcels.append(
                 CadastralParcel(
                     vertices=vertices,
@@ -1412,14 +1421,14 @@ def read_dxf_cadastral_components(
             if not text or not point:
                 record_index += 1
                 continue
-            if layer == "연속지적도":
+            if layer == label_layer:
                 texts.append(CadastralText(text=text, point=point, parcel_no=parcel_no_from_text(text)))
-            elif is_site_boundary_layer(layer):
+            elif is_boundary(layer):
                 site_texts.append(CadastralText(text=text, point=point, parcel_no=None))
         record_index += 1
 
     if not site_boundaries:
-        raise RuntimeError("DXF에서 SITE/전체구역계/구역계 대상지 경계를 찾지 못했습니다.")
+        raise RuntimeError("대상지 경계를 찾지 못했습니다. 레이어 목록에서 구역계로 쓸 폴리라인 레이어를 선택해주세요.")
 
     assign_site_boundary_text_names(site_boundaries, site_texts)
 
@@ -1820,6 +1829,7 @@ def included_parcel_region_entries_from_dxf(
     dxf_path: Path,
     *,
     components: tuple[list[dict], list[CadastralParcel], dict[str, list[int]]] | None = None,
+    admin_layer: str = ADMIN_REGION_LAYER,
 ) -> tuple[list[dict], dict]:
     if components is None:
         components = read_dxf_cadastral_components(dxf_path)
@@ -1827,7 +1837,7 @@ def included_parcel_region_entries_from_dxf(
     active_sites = active_site_boundaries(site_boundaries, parcels)
     if not active_sites:
         raise RuntimeError("구역계 내부에서 편입 필지를 찾지 못했습니다.")
-    admin_data = read_admin_regions_from_dxf(dxf_path)
+    admin_data = read_admin_regions_from_dxf(dxf_path, admin_layer)
 
     entries: list[dict] = []
     seen_record_keys: set[str] = set()
@@ -1871,7 +1881,7 @@ def included_parcel_region_entries_from_dxf(
         )
     )
     summary = {
-        "admin_layer": ADMIN_REGION_LAYER,
+        "admin_layer": admin_layer,
         "admin_text_count": admin_data.get("text_count", 0),
         "admin_region_count": admin_data.get("region_count", 0),
         "included_count": len(entries),
@@ -2725,8 +2735,10 @@ def populate_dobido_new_rows(
     wb,
     dxf_path: Path,
     external_land_records: dict[str, dict] | None = None,
+    *,
+    components=None,
 ) -> dict:
-    site_boundaries, parcels, label_to_indices = read_dxf_cadastral_components(dxf_path)
+    site_boundaries, parcels, label_to_indices = components or read_dxf_cadastral_components(dxf_path)
     active_sites = active_site_boundaries(site_boundaries, parcels)
     if not active_sites:
         raise RuntimeError("구역계 내부에서 편입 필지를 찾지 못했습니다.")
@@ -3207,8 +3219,8 @@ def format_dxf_ratio(value: float) -> str:
     return f"{value:.1f}"
 
 
-def collect_dxf_review_marks(dxf_path: Path) -> tuple[list[dict], float]:
-    site_boundaries, parcels, _ = read_dxf_cadastral_components(dxf_path)
+def collect_dxf_review_marks(dxf_path: Path, *, components=None) -> tuple[list[dict], float]:
+    site_boundaries, parcels, _ = components or read_dxf_cadastral_components(dxf_path)
     active_sites = active_site_boundaries(site_boundaries, parcels)
     if not active_sites:
         raise RuntimeError("구역계 내부에서 편입 필지를 찾지 못했습니다.")
@@ -3325,8 +3337,10 @@ def create_annotated_review_dxf(
     output_folder: Path,
     output_name: str,
     mode: str,
+    *,
+    components=None,
 ) -> dict:
-    marks, circle_radius = collect_dxf_review_marks(dxf_path)
+    marks, circle_radius = collect_dxf_review_marks(dxf_path, components=components)
     lines, encoding = read_text_lines_with_encoding(dxf_path)
     next_handle = next_dxf_handle_factory(lines)
     owner_handle = find_model_space_owner_handle(lines)
@@ -3747,9 +3761,11 @@ def add_status_map_legend_and_table(
 def collect_status_map_marks(
     dxf_path: Path,
     land_records: dict[str, dict] | None,
+    *,
+    components=None,
 ) -> list[dict]:
     land_records = land_records or {}
-    site_boundaries, parcels, label_to_indices = read_dxf_cadastral_components(dxf_path)
+    site_boundaries, parcels, label_to_indices = components or read_dxf_cadastral_components(dxf_path)
     active_sites = active_site_boundaries(site_boundaries, parcels)
     if not active_sites:
         raise RuntimeError("구역계 내부에서 편입 필지를 찾지 못했습니다.")
@@ -3805,6 +3821,8 @@ def create_status_map_dxf(
     output_name: str,
     theme: str,
     land_records: dict[str, dict] | None,
+    *,
+    components=None,
 ) -> dict:
     if theme == "owner":
         suffix = "소유자별현황도"
@@ -3819,7 +3837,7 @@ def create_status_map_dxf(
     else:
         raise ValueError(f"지원하지 않는 현황도 종류입니다: {theme}")
 
-    marks = collect_status_map_marks(dxf_path, land_records)
+    marks = collect_status_map_marks(dxf_path, land_records, components=components)
     lines, encoding = read_text_lines_with_encoding(dxf_path)
     next_handle = next_dxf_handle_factory(lines)
     owner_handle = find_model_space_owner_handle(lines)
@@ -4322,12 +4340,17 @@ def save_new_workbook(
 ) -> dict:
     wb, template_note = load_template_workbook(template_path)
     dxf_path = Path(settings["dxf_path"])
+    components = settings.get("review_components")
     land_ledger_path = Path(settings["land_ledger_path"]) if settings.get("land_ledger_path") else None
     external_land_records, ledger_summary = load_land_ledger_records(land_ledger_path)
     vworld_summary = {"source": "", "record_count": 0}
     vworld_key = (settings.get("vworld_api_key") or "").strip()
     if vworld_key:
-        included_entries, admin_summary = included_parcel_region_entries_from_dxf(dxf_path)
+        review_entries = settings.get("review_entries")
+        if review_entries is None:
+            included_entries, admin_summary = included_parcel_region_entries_from_dxf(dxf_path, components=components)
+        else:
+            included_entries, admin_summary = review_entries, settings["review_summary"]
         vworld_records, vworld_summary = load_vworld_land_records_from_entries(
             included_entries,
             vworld_key,
@@ -4338,7 +4361,7 @@ def save_new_workbook(
         if included_entries and not vworld_summary.get("record_count", 0):
             error_preview = "\n".join(vworld_summary.get("errors", [])[:5])
             raise RuntimeError(
-                "V-World 공부면적 조회가 모두 실패했습니다. API 키와 DXF 행정구역_리 텍스트를 확인해주세요."
+                "V-World 공부면적 조회가 모두 실패했습니다. API 키와 행정구역명·법정동코드를 확인해주세요."
                 + (f"\n\n{error_preview}" if error_preview else "")
             )
         external_land_records = merge_land_records(vworld_records, external_land_records)
@@ -4347,6 +4370,7 @@ def save_new_workbook(
         wb,
         dxf_path,
         external_land_records,
+        components=components,
     )
     if REVIEW_SHEET_NAME in wb.sheetnames:
         del wb[REVIEW_SHEET_NAME]
@@ -4355,7 +4379,7 @@ def save_new_workbook(
     output_path = output_folder / output_name
     output_path, xlsx_save_note = save_workbook_with_permission_fallback(wb, output_path)
     dxf_result = create_annotated_review_dxf(
-        dxf_path, output_folder, output_path.name, "신규작성"
+        dxf_path, output_folder, output_path.name, "신규작성", components=components
     )
     owner_status_dxf = create_status_map_dxf(
         dxf_path,
@@ -4363,6 +4387,7 @@ def save_new_workbook(
         output_path.name,
         "owner",
         external_land_records,
+        components=components,
     )
     land_category_status_dxf = create_status_map_dxf(
         dxf_path,
@@ -4370,6 +4395,7 @@ def save_new_workbook(
         output_path.name,
         "land_category",
         external_land_records,
+        components=components,
     )
     status_maps = {
         "owner": owner_status_dxf,

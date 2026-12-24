@@ -4,7 +4,6 @@ import argparse
 import errno
 import json
 import logging
-import math
 import os
 import re
 import secrets
@@ -15,7 +14,6 @@ import tempfile
 import threading
 import time
 import webbrowser
-from collections import Counter
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +23,7 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import cadastral_core as core
+from drawing_review import DrawingReview
 import windows_profile
 
 
@@ -32,7 +31,7 @@ WEB = Path(__file__).resolve().parent
 PAGES_ORIGIN = "https://jonghoonc5216.github.io"
 PAGES_URL = PAGES_ORIGIN + "/codex/" + quote("지적검토") + "/"
 APP_ID = "l-jijeok-pc"
-APP_PROTOCOL = 2
+APP_PROTOCOL = 3
 APP_PORT = 8765
 UPLOAD_LIMIT = 64 * 1024 * 1024
 WORK_TTL = 2 * 60 * 60
@@ -58,8 +57,7 @@ class RequestError(Exception):
 @dataclass
 class Workspace:
     directory: Path
-    entries: list[dict]
-    summary: dict
+    review: DrawingReview
     updated: float = field(default_factory=time.monotonic)
     files: dict[str, Path] = field(default_factory=dict)
 
@@ -123,44 +121,6 @@ def output_filename(data):
     ):
         raise RequestError("저장 파일명에 사용할 수 없는 이름이나 문자가 있습니다.")
     return f"{stem}.xlsx"
-
-
-def preview_geometry(sites, parcels, entries):
-    min_x = min(site["bbox"][0] for site in sites)
-    min_y = min(site["bbox"][1] for site in sites)
-    max_x = max(site["bbox"][2] for site in sites)
-    max_y = max(site["bbox"][3] for site in sites)
-    span = max(max_x - min_x, max_y - min_y)
-    if not math.isfinite(span) or span <= 0:
-        return None
-    pad = span * 0.25
-    area = (min_x - pad, min_y - pad, max_x + pad, max_y + pad)
-    included = {entry["parcel_index"] for entry in entries}
-
-    def coordinates(vertices):
-        step = max(1, math.ceil(len(vertices) / 320))
-        return [
-            [round((x - min_x) / span, 6), round((max_y - y) / span, 6)]
-            for x, y in vertices[::step]
-            if math.isfinite(x) and math.isfinite(y)
-        ]
-
-    nearby = [
-        (index, parcel)
-        for index, parcel in enumerate(parcels)
-        if index in included or core.bbox_overlap(parcel.bbox, area)
-    ]
-    nearby.sort(key=lambda item: item[0] not in included)
-    return {
-        "width": (max_x - min_x) / span,
-        "height": (max_y - min_y) / span,
-        "sites": [coordinates(site["vertices"]) for site in sites[:300]],
-        "parcels": [
-            {"points": coordinates(parcel.vertices), "included": index in included}
-            for index, parcel in nearby[:700]
-        ],
-        "limited": len(nearby) > 700 or len(sites) > 300,
-    }
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -309,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/key-preference":
             self.update_key_preference()
             return
-        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(codes|generate)", path)
+        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(layers|review|codes|generate)", path)
         if path != "/api/analysis" and not match:
             raise RequestError("요청한 작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         if not self.server.work_lock.acquire(blocking=False):
@@ -321,7 +281,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 workspace = self.workspace(match[1])
                 data = self.read_json()
-                if match[2] == "codes":
+                if match[2] == "layers":
+                    self.update_layers(match[1], workspace, data)
+                elif match[2] == "review":
+                    self.update_review(match[1], workspace, data)
+                elif match[2] == "codes":
                     self.resolve_codes(workspace, data)
                 else:
                     self.generate(match[1], workspace, data)
@@ -384,17 +348,10 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError("DXF 전송이 중단되었습니다. 다시 시도해주세요.")
                     destination.write(chunk)
                     remaining -= len(chunk)
-            components = core.read_dxf_cadastral_components(dxf)
-            entries, summary = core.included_parcel_region_entries_from_dxf(dxf, components=components)
-            sites, parcels, _ = components
-            preview = preview_geometry(sites, parcels, entries)
-            counts = Counter(entry["admin_name"] for entry in entries)
-            saved_map = desktop_preferences().get("admin_code_map")
-            saved_codes = core.normalize_admin_code_map(saved_map if isinstance(saved_map, dict) else {})
-            regions = [
-                {"name": name, "count": counts[name], "code": saved_codes.get(name, "")}
-                for name in summary["admin_names"]
-            ]
+            review = DrawingReview(dxf)
+            if not any(layer["polylines"] for layer in review.layers):
+                raise RequestError("DXF에서 대상지 경계로 쓸 폴리라인을 찾지 못했습니다.")
+            review.analyze({})
         except BaseException as error:
             shutil.rmtree(directory, ignore_errors=True)
             if isinstance(error, (RuntimeError, UnicodeError, ValueError)):
@@ -403,14 +360,38 @@ class Handler(BaseHTTPRequestHandler):
         if len(self.server.workspaces) >= MAX_WORKSPACES:
             oldest = min(self.server.workspaces, key=lambda key: self.server.workspaces[key].updated)
             self.server.remove_workspace(oldest)
-        self.server.workspaces[token] = Workspace(directory, entries, summary)
-        self.respond({"token": token, "summary": summary, "regions": regions, "preview": preview})
+        workspace = Workspace(directory, review)
+        self.server.workspaces[token] = workspace
+        self.review_response(token, workspace, include_drawing=True)
+
+    def review_response(self, token, workspace, *, include_drawing=False):
+        saved_map = desktop_preferences().get("admin_code_map")
+        saved_codes = core.normalize_admin_code_map(saved_map if isinstance(saved_map, dict) else {})
+        self.respond({"token": token, **workspace.review.response(saved_codes, include_drawing)})
+
+    def update_layers(self, token, workspace, data):
+        roles = {field: text_field(data, field, 255) for field in workspace.review.roles if field in data}
+        try:
+            workspace.review.analyze(roles)
+        except ValueError as error:
+            raise RequestError(str(error)) from error
+        self.review_response(token, workspace, include_drawing=True)
+
+    def update_review(self, token, workspace, data):
+        action = text_field(data, "action", 24)
+        admin_name = text_field(data, "adminName", 120)
+        try:
+            workspace.review.update(action, data.get("selected", []), admin_name)
+        except ValueError as error:
+            raise RequestError(str(error)) from error
+        self.review_response(token, workspace)
 
     def resolve_codes(self, workspace, data):
-        if not workspace.summary["admin_names"]:
-            raise RequestError("DXF에 행정구역이 배정된 필지가 없습니다. 행정구역 레이어와 TEXT를 확인해주세요.")
+        entries = workspace.review.current_entries()
+        if not any(entry["admin_name"] for entry in entries):
+            raise RequestError("편입 필지의 행정구역명을 먼저 입력해주세요.")
         key, domain = credentials(data)
-        records, errors = core.resolve_vworld_legal_dong_codes_from_entries(workspace.entries, key, domain)
+        records, errors = core.resolve_vworld_legal_dong_codes_from_entries(entries, key, domain)
         self.respond({
             "codes": {name: record["code"] for name, record in records.items()},
             "warnings": [redact(error, key) for error in errors[:12]],
@@ -419,7 +400,11 @@ class Handler(BaseHTTPRequestHandler):
     def generate(self, token, workspace, data):
         key, domain = credentials(data)
         name = output_filename(data)
-        regions = workspace.summary["admin_names"]
+        entries = workspace.review.current_entries()
+        summary = workspace.review.summary(entries)
+        regions = summary["admin_names"]
+        if not entries:
+            raise RequestError("파일을 생성할 편입 필지가 없습니다.")
         codes = data.get("codes", {})
         if not isinstance(codes, dict):
             raise RequestError("행정구역 코드를 확인해주세요.")
@@ -434,6 +419,9 @@ class Handler(BaseHTTPRequestHandler):
                 "vworld_api_key": key,
                 "vworld_domain": domain,
                 "admin_code_map": {region: code_map[region] for region in regions},
+                "review_components": workspace.review.output_components(),
+                "review_entries": entries,
+                "review_summary": summary,
             })
             files = {
                 "xlsx": result["xlsx_path"],
