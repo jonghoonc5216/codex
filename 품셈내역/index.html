@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=light">
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -23,7 +23,7 @@
     <fieldset id="inputs">
       <legend class="sr-only">변환 설정</legend>
       <div class="layout">
-        <div>
+        <div class="sheet">
           <section>
             <h2>사업 정보</h2>
             <div class="fields project">
@@ -56,12 +56,15 @@
             </div>
           </section>
         </div>
-        <div>
+        <div class="sheet">
           <section>
             <div class="section-head"><h2>변환 대상 PDF <span class="count" id="file-count">0</span></h2><button type="button" id="clear-files" class="quiet" disabled>목록 비우기</button></div>
             <div class="drop" id="drop">
               <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden>
-              <button type="button" id="add-files">PDF 추가</button>
+              <button type="button" id="add-files">
+                <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
+                PDF 추가
+              </button>
             </div>
             <ol class="files" id="files" aria-label="PDF 변환 순서"></ol>
           </section>
