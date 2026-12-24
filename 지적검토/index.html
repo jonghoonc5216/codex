@@ -22,13 +22,10 @@
       </div>
       <div class="header-connection">
         <div class="connection-toolbar">
+          <a class="button connection-launch" id="launchTool" href="saman-jijeok-pc://start" aria-describedby="connectionHelp" hidden>PC 도구 실행</a>
           <span class="local" id="connectionLabel" role="status"><span aria-hidden="true"></span> 이 PC에서 처리</span>
-          <div class="connection-actions" id="connection" hidden>
-            <a class="button connection-download" href="./download/L-Jijeok-PC.zip" download>PC 도구 다운로드</a>
-            <button class="button connection-check" id="connect" type="button" aria-describedby="connectionHelp">연결 확인</button>
-          </div>
         </div>
-        <p class="connection-help" id="connectionHelp" hidden>Windows용 도구를 실행한 뒤 연결 확인을 누르세요.</p>
+        <p class="connection-help" id="connectionHelp" hidden></p>
       </div>
     </div>
   </header>
@@ -58,18 +55,45 @@
               <span>V-World API 키</span>
               <input id="apiKey" type="password" maxlength="500" placeholder="개인 API 키 입력" autocomplete="off">
             </label>
+            <div class="key-preference">
+              <label class="check">
+                <input type="checkbox" id="rememberKey" aria-describedby="keyStatus">
+                브이월드 키 저장
+              </label>
+              <p class="muted" id="keyStatus" role="status">현재 Windows 사용자 계정에 저장</p>
+            </div>
             <details class="domain">
-              <summary>V-World 등록 도메인 설정</summary>
+              <summary>V-World 등록 도메인 (선택)</summary>
               <label class="field">
                 <span class="sr-only">V-World 등록 도메인</span>
-                <input id="domain" type="text" maxlength="500" placeholder="등록 도메인 (선택)" autocomplete="off">
+                <input id="domain" type="text" maxlength="500" placeholder="키 발급 시 등록한 서비스 주소" aria-describedby="domainHelp" autocomplete="off">
               </label>
+              <p id="domainHelp">키에 특정 서비스 주소를 등록한 경우에만 입력하세요. 일반 조회가 되면 비워 두세요.</p>
             </details>
             <label class="field">
               <span>결과 파일명</span>
               <input id="outputName" type="text" maxlength="100" value="편입토지조서" autocomplete="off">
             </label>
           </div>
+        </section>
+        <section class="card region-card" aria-labelledby="regionTitle">
+          <h2 id="regionTitle">행정구역 코드</h2>
+          <p class="muted region-note" id="regionNote">분석 후 법정동코드 10자리 확인</p>
+          <button class="button secondary full" id="resolve" type="button" disabled>코드 자동 확인</button>
+          <div class="table-scroll" id="regionTable" hidden>
+            <table>
+              <thead>
+                <tr><th scope="col">행정구역</th><th scope="col">필지</th><th scope="col">법정동코드</th></tr>
+              </thead>
+              <tbody id="regionRows"></tbody>
+            </table>
+          </div>
+          <p class="notice" id="unassigned" hidden></p>
+          <details class="warning-details" id="codeWarnings" hidden>
+            <summary>자동 확인 메시지</summary>
+            <ul></ul>
+          </details>
+          <button class="button primary full" id="generate" type="button" disabled>신규 파일 생성 <span aria-hidden="true">→</span></button>
         </section>
       </div>
 
@@ -86,6 +110,18 @@
               <button id="fitMap" type="button">맞춤</button>
             </div>
           </div>
+          <div class="map-toolbar">
+            <div class="legend" aria-label="도면 범례">
+              <span><i class="site"></i>구역계</span>
+              <span><i class="included"></i>편입 필지</span>
+              <span><i class="parcel"></i>주변 필지</span>
+            </div>
+            <dl class="metrics" aria-label="도면 분석 결과">
+              <div><dt>구역계</dt><dd id="siteCount">—</dd></div>
+              <div><dt>편입 필지</dt><dd id="parcelCount">—</dd></div>
+              <div><dt>행정구역</dt><dd id="regionCount">—</dd></div>
+            </dl>
+          </div>
           <div class="drawing" id="drawing">
             <canvas id="map" aria-label="대상지 구역계와 편입 필지의 도면 미리보기" role="img" hidden></canvas>
             <div class="map-placeholder" id="mapPlaceholder">
@@ -93,40 +129,6 @@
               도면을 분석하면 여기에 표시됩니다.
             </div>
           </div>
-          <div class="legend" aria-label="도면 범례">
-            <span><i class="site"></i>구역계</span>
-            <span><i class="included"></i>편입 필지</span>
-            <span><i class="parcel"></i>주변 필지</span>
-          </div>
-          <dl class="metrics" aria-label="도면 분석 결과">
-            <div><dt>구역계</dt><dd id="siteCount">—</dd></div>
-            <div><dt>편입 필지</dt><dd id="parcelCount">—</dd></div>
-            <div><dt>행정구역</dt><dd id="regionCount">—</dd></div>
-          </dl>
-        </section>
-
-        <section class="card region-card" aria-labelledby="regionTitle">
-          <div class="region-head">
-            <h2 id="regionTitle">행정구역 코드</h2>
-            <p class="muted" id="regionNote">분석 후 법정동코드 10자리 확인</p>
-            <div class="region-actions">
-              <button class="button secondary" id="resolve" type="button" disabled>코드 자동 확인</button>
-              <button class="button primary" id="generate" type="button" disabled>신규 파일 생성 <span aria-hidden="true">→</span></button>
-            </div>
-          </div>
-          <div class="table-scroll" id="regionTable" hidden>
-            <table>
-              <thead>
-                <tr><th scope="col">행정구역</th><th scope="col">필지</th><th scope="col">법정동코드</th></tr>
-              </thead>
-              <tbody id="regionRows"></tbody>
-            </table>
-          </div>
-          <p class="notice" id="unassigned" hidden></p>
-          <details class="warning-details" id="codeWarnings" hidden>
-            <summary>자동 확인 메시지</summary>
-            <ul></ul>
-          </details>
         </section>
 
         <section class="card" id="results" aria-labelledby="resultTitle" hidden>

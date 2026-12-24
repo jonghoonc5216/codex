@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -24,12 +25,14 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import cadastral_core as core
+import windows_profile
 
 
 WEB = Path(__file__).resolve().parent
 PAGES_ORIGIN = "https://jonghoonc5216.github.io"
 PAGES_URL = PAGES_ORIGIN + "/codex/" + quote("지적검토") + "/"
 APP_ID = "l-jijeok-pc"
+APP_PROTOCOL = 2
 APP_PORT = 8765
 UPLOAD_LIMIT = 64 * 1024 * 1024
 WORK_TTL = 2 * 60 * 60
@@ -85,10 +88,17 @@ def text_field(data, name, limit):
 def credentials(data):
     key = text_field(data, "apiKey", 500)
     domain = text_field(data, "domain", 500)
+    use_default_domain = not domain and data.get("overrideDomain") is not True
     if not key and data.get("useSaved") is True:
         config = desktop_preferences()
         key = str(config.get("vworld_api_key") or "").strip()
-        domain = domain or str(config.get("vworld_domain") or "").strip()
+        if use_default_domain:
+            domain = str(config.get("vworld_domain") or "").strip()
+    elif not key and data.get("useStored") is True:
+        stored = windows_profile.read_credentials()
+        key = str(stored.get("key") or "").strip()
+        if use_default_domain:
+            domain = str(stored.get("domain") or "").strip()
     if not key:
         raise RequestError("V-World API 키를 입력하거나 기존 설정 사용을 선택해주세요.")
     return key, domain
@@ -267,8 +277,12 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if path == "/api/config":
-            config = desktop_preferences()
-            self.respond({"app": APP_ID, "savedKey": bool(str(config.get("vworld_api_key") or "").strip())})
+            self.respond({
+                "app": APP_ID,
+                "protocol": APP_PROTOCOL,
+                "savedKey": bool(desktop_preferences().get("vworld_api_key")),
+                "rememberedKey": bool(windows_profile.read_credentials().get("key")),
+            })
             return
         match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/files/([a-z]+)", path)
         if not match:
@@ -292,6 +306,9 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("X-Cadastral-Request") != "1"
         ):
             raise RequestError("로컬 웹 화면에서 작업을 시작해주세요.", HTTPStatus.FORBIDDEN)
+        if path == "/api/key-preference":
+            self.update_key_preference()
+            return
         match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(codes|generate)", path)
         if path != "/api/analysis" and not match:
             raise RequestError("요청한 작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
@@ -311,6 +328,20 @@ class Handler(BaseHTTPRequestHandler):
                 workspace.updated = time.monotonic()
         finally:
             self.server.work_lock.release()
+
+    def update_key_preference(self):
+        data = self.read_json()
+        enabled = data.get("remember")
+        if type(enabled) is not bool:
+            raise RequestError("키 저장 설정을 확인해주세요.")
+        try:
+            if enabled:
+                windows_profile.remember_credentials(*credentials(data))
+            else:
+                windows_profile.forget_credentials()
+        except OSError as error:
+            raise RequestError("이 Windows 계정의 브이월드 키 저장 설정을 바꾸지 못했습니다.") from error
+        self.respond({"rememberedKey": enabled})
 
     def workspace(self, token):
         workspace = self.server.workspaces.get(token)
@@ -448,7 +479,19 @@ def main():
     parser.add_argument("--port", type=int, default=APP_PORT)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--local", action="store_true")
+    parser.add_argument("--register-only", action="store_true")
     options = parser.parse_args()
+    packaged = getattr(sys, "frozen", False) and sys.platform == "win32"
+    if options.register_only or (packaged and not options.no_browser and not options.local):
+        if not packaged:
+            parser.error("웹 실행 연결은 Windows용 L-Jijeok-PC.exe로 등록해주세요.")
+        try:
+            target = windows_profile.register_launcher(sys.executable)
+        except (OSError, KeyError):
+            parser.exit(1, "웹 실행 연결에 실패했습니다. 실행 중인 지적검토 PC 도구를 닫고 다시 시도해주세요.\n")
+        if options.register_only:
+            print(f"PC 도구 실행을 등록했습니다. {target}", flush=True)
+            return
     if core.Workbook is None:
         parser.exit(1, "openpyxl이 필요합니다. python -m pip install -r requirements.txt\n")
     with tempfile.TemporaryDirectory(prefix="l-jijeok-") as directory:
@@ -460,7 +503,8 @@ def main():
             if options.port == APP_PORT and not options.local:
                 try:
                     with urlopen(f"http://127.0.0.1:{APP_PORT}/api/config", timeout=2) as response:
-                        active = json.load(response).get("app") == APP_ID
+                        info = json.load(response)
+                        active = info.get("app") == APP_ID and info.get("protocol") == APP_PROTOCOL
                 except (OSError, ValueError):
                     active = False
                 if active:

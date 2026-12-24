@@ -5,7 +5,10 @@ const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 const maxSize = 64 * 1024 * 1024;
 const published = location.origin === "https://jonghoonc5216.github.io";
 const apiBase = published ? "http://127.0.0.1:8765" : "";
-const state = { connected: false, file: null, token: null, busy: false, regions: [], preview: null };
+const state = {
+  connected: false, launching: false, rememberedKey: false, savingKey: false,
+  file: null, token: null, busy: false, regions: [], preview: null,
+};
 const canvas = byId("map");
 const view = { zoom: 1, x: 0, y: 0, pointer: null };
 
@@ -17,28 +20,75 @@ function showStatus(text, kind = "") {
 }
 
 function hasCredentials() {
-  return byId("useSaved").checked || Boolean(byId("apiKey").value.trim());
+  return Boolean(byId("apiKey").value.trim()) || byId("useSaved").checked
+    || (state.rememberedKey && byId("rememberKey").checked);
 }
 
 function refreshControls() {
+  const busy = state.busy || state.savingKey;
   byId("file").disabled = state.busy;
-  byId("analyze").disabled = state.busy || !state.connected || !state.file;
-  byId("resolve").disabled = state.busy || !state.connected || !state.regions.length || !hasCredentials();
-  byId("generate").disabled = state.busy || !state.connected || !state.regions.length || !hasCredentials()
+  byId("analyze").disabled = busy || !state.connected || !state.file;
+  byId("resolve").disabled = busy || !state.connected || !state.regions.length || !hasCredentials();
+  byId("generate").disabled = busy || !state.connected || !state.regions.length || !hasCredentials()
     || state.regions.some(({ input }) => !/^\d{10}$/.test(input.value));
-  for (const id of ["useSaved", "apiKey", "domain", "outputName"]) {
-    byId(id).disabled = state.busy;
+  for (const id of ["useSaved", "rememberKey", "apiKey", "domain", "outputName"]) {
+    byId(id).disabled = busy;
   }
   for (const { input } of state.regions) input.disabled = state.busy;
   byId("keyLabel").hidden = byId("useSaved").checked;
+  byId("apiKey").placeholder = state.rememberedKey && byId("rememberKey").checked
+    ? "이 PC에 저장된 키 사용" : "개인 API 키 입력";
 }
 
 function authFields() {
   return {
     apiKey: byId("useSaved").checked ? "" : byId("apiKey").value,
     useSaved: byId("useSaved").checked,
+    useStored: state.rememberedKey && byId("rememberKey").checked,
     domain: byId("domain").value,
+    overrideDomain: byId("domain").dataset.edited === "true",
   };
+}
+
+function keyMessage(message = "") {
+  byId("keyStatus").textContent = message || (state.rememberedKey
+    ? "이 PC에 저장됨 · 새 키를 입력하면 갱신"
+    : "현재 Windows 사용자 계정에 저장");
+}
+
+async function saveKeyPreference() {
+  if (state.savingKey) return;
+  const checkbox = byId("rememberKey");
+  const remember = checkbox.checked;
+  if (remember ? !hasCredentials() : !state.rememberedKey) {
+    keyMessage(remember ? "키를 입력하면 저장합니다." : "");
+    refreshControls();
+    return;
+  }
+  if (!state.connected) {
+    if (!remember) checkbox.checked = state.rememberedKey;
+    keyMessage("PC 도구 연결 후 키 저장 설정을 바꿀 수 있습니다.");
+    refreshControls();
+    return;
+  }
+  state.savingKey = true;
+  refreshControls();
+  try {
+    const result = await post("/api/key-preference", { ...authFields(), remember });
+    state.rememberedKey = result.rememberedKey;
+    if (remember) {
+      byId("apiKey").value = "";
+      byId("useSaved").checked = false;
+      delete byId("domain").dataset.edited;
+    }
+    keyMessage(remember ? "" : "이 PC에 저장된 웹 버전 키를 지웠습니다.");
+  } catch (error) {
+    checkbox.checked = state.rememberedKey;
+    keyMessage(error instanceof TypeError ? "PC 도구에 연결한 다음 다시 시도하세요." : error.message);
+  } finally {
+    state.savingKey = false;
+    refreshControls();
+  }
 }
 
 async function post(url, data) {
@@ -71,7 +121,7 @@ async function run(message, action) {
   } catch (error) {
     if (error instanceof TypeError && published) {
       state.connected = false;
-      showConnection(false);
+      showConnection();
     }
     showStatus(error instanceof TypeError
       ? "로컬 프로그램에 연결할 수 없습니다. 실행 창을 확인해주세요."
@@ -292,8 +342,19 @@ byId("file").addEventListener("change", (event) => {
   setFile(event.target.files[0]);
   event.target.value = "";
 });
-byId("useSaved").addEventListener("change", refreshControls);
+byId("useSaved").addEventListener("change", () => {
+  refreshControls();
+  if (byId("rememberKey").checked && byId("useSaved").checked) saveKeyPreference();
+});
+byId("rememberKey").addEventListener("change", saveKeyPreference);
 byId("apiKey").addEventListener("input", refreshControls);
+byId("apiKey").addEventListener("change", () => {
+  if (byId("rememberKey").checked && byId("apiKey").value.trim()) saveKeyPreference();
+});
+byId("domain").addEventListener("change", () => {
+  byId("domain").dataset.edited = "true";
+  if (byId("rememberKey").checked && hasCredentials()) saveKeyPreference();
+});
 byId("zoomIn").addEventListener("click", () => zoom(1.25));
 byId("zoomOut").addEventListener("click", () => zoom(0.8));
 byId("fitMap").addEventListener("click", fitMap);
@@ -335,38 +396,64 @@ byId("generate").addEventListener("click", () => run("V-World 조회 후 엑셀�
   renderResults(result);
 }));
 
-function showConnection(connected) {
+function showConnection(message = "") {
   const label = byId("connectionLabel");
-  label.lastChild.textContent = connected ? " PC 도구 연결됨" : " PC 도구 연결 필요";
-  byId("connection").hidden = !published || connected;
-  byId("connectionHelp").hidden = !published || connected;
+  label.lastChild.textContent = state.connected ? " PC 도구 연결 완료"
+    : state.launching ? " PC 도구 연결 확인 중…" : " PC 도구 연결 필요";
+  const help = byId("connectionHelp");
+  help.textContent = message;
+  help.hidden = !published || !message;
+  const launch = byId("launchTool");
+  launch.hidden = !published;
+  launch.setAttribute("aria-disabled", String(state.launching || state.connected));
 }
 
 async function connect() {
-  const button = byId("connect");
-  button.disabled = true;
   try {
     const response = await fetch(apiBase + "/api/config", {
       headers: { "X-Cadastral-Request": "1" },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(2000),
     });
     if (!response.ok) throw new Error();
     const info = await response.json();
-    if (info.app !== "l-jijeok-pc") throw new Error();
+    if (info.app !== "l-jijeok-pc" || info.protocol !== 2) throw new Error();
     state.connected = true;
+    state.rememberedKey = info.rememberedKey === true;
     byId("savedLabel").hidden = !info.savedKey;
+    if (state.rememberedKey) byId("rememberKey").checked = true;
+    if (!info.savedKey) byId("useSaved").checked = false;
+    keyMessage();
     showStatus("");
+    if (!state.rememberedKey && byId("rememberKey").checked && hasCredentials()) saveKeyPreference();
+    return true;
   } catch {
     state.connected = false;
-    byId("connectionHelp").textContent = "압축을 풀어 실행하고 브라우저가 로컬 연결 권한을 요청하면 허용하세요.";
     if (!published) showStatus("PC 도구 실행 창을 확인해주세요.", "error");
+    return false;
   } finally {
-    showConnection(state.connected);
-    button.disabled = false;
     refreshControls();
   }
 }
 
-byId("connect").addEventListener("click", connect);
-if (published) showConnection(false);
-connect();
+byId("launchTool").addEventListener("click", (event) => {
+  if (state.launching || state.connected) {
+    event.preventDefault();
+    return;
+  }
+  state.launching = true;
+  showConnection("브라우저에서 열기를 선택하고 로컬 연결 권한을 요청하면 허용하세요.");
+  const waitForTool = async () => {
+    const deadline = Date.now() + 24000;
+    do {
+      await new Promise((done) => setTimeout(done, 900));
+      if (await connect()) break;
+    } while (Date.now() < deadline);
+    state.launching = false;
+    showConnection(state.connected ? "" : "이 PC의 웹 실행 등록과 브라우저의 로컬 연결 권한을 확인하세요.");
+  };
+  waitForTool();
+});
+showConnection();
+connect().then((connected) => {
+  if (!state.launching) showConnection(connected ? "" : "PC 도구 실행을 누르고 브라우저에서 열기를 선택하세요.");
+});
