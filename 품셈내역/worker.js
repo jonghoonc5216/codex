@@ -10,8 +10,10 @@ import micropip
 await micropip.install(["pdfminer.six==20260107", "pdfplumber==0.11.10",
                        "openpyxl==3.1.5", "et_xmlfile==2.0.0"], deps=False)
 `);
-  for (const name of ['converter.py', 'browser_engine.py']) {
-    const response = await fetch(new URL(name, self.location.href));
+  for (const name of ['converter.py', 'browser_engine.py', 'catalog.py']) {
+    const url = new URL(name, self.location.href);
+    url.search = self.location.search;
+    const response = await fetch(url);
     if (!response.ok) throw new Error('변환 코드 파일을 불러오지 못했습니다.');
     python.FS.writeFile('/' + name, new Uint8Array(await response.arrayBuffer()));
   }
@@ -32,11 +34,17 @@ self.onmessage = async ({data}) => {
   }
   try {
     python.globals.set('web_progress', (percent, message) => self.postMessage({kind:'progress', percent, message}));
+    if (data.manual) python.FS.writeFile('/manual.pdf', new Uint8Array(await data.manual.arrayBuffer()));
+    if (data.kind === 'catalog') {
+      const result = JSON.parse(python.runPython('browser_engine.inspect_catalog(web_progress)'));
+      self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'catalog', result});
+      return;
+    }
     python.FS.writeFile('/templates.zip', new Uint8Array(await data.template.arrayBuffer()));
     for (let i = 0; i < data.files.length; i += 1) {
       python.FS.writeFile('/input-' + i, new Uint8Array(await data.files[i].arrayBuffer()));
     }
-    python.globals.set('web_request', JSON.stringify({options:data.options, names:data.files.map(file => file.name)}));
+    python.globals.set('web_request', JSON.stringify({options:data.options, names:data.files.map(file => file.name), sections:data.sections}));
     const result = JSON.parse(python.runPython('browser_engine.convert(web_request, web_progress)'));
     if (result.error) {
       self.postMessage({kind:'error', message:result.error});
@@ -48,9 +56,10 @@ self.onmessage = async ({data}) => {
     console.error(error);
     self.postMessage({kind:'error', message:'변환하지 못했습니다. PDF와 양식 파일을 다시 선택해 주세요.'});
   } finally {
-    python.globals.delete('web_progress');
-    python.globals.delete('web_request');
-    for (const name of ['/templates.zip', '/result.xlsx', ...data.files.map((_, i) => '/input-' + i)]) {
+    for (const key of ['web_progress','web_request']) {
+      if (python.globals.has(key)) python.globals.delete(key);
+    }
+    for (const name of ['/manual.pdf', '/templates.zip', '/result.xlsx', ...(data.files || []).map((_, i) => '/input-' + i)]) {
       if (python.FS.analyzePath(name).exists) python.FS.unlink(name);
     }
   }

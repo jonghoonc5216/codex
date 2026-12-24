@@ -1,3 +1,5 @@
+import { loadManual, saveManual, deleteManual } from './manual-store.mjs';
+
 const el = id => document.getElementById(id);
 const form = el('workspace');
 const input = name => form.elements.namedItem(name);
@@ -11,6 +13,151 @@ const labels = ['기술사','특급기술자','고급기술자','중급기술자
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
 let files = [], template, worker, timer, resultURL, busy = false;
+let manual, manualURL, catalog, selected, cancelInspection, manualJob = 0;
+const sharedManualURL = new URL('./standard.pdf', import.meta.url);
+
+function catalogError(message = '') {
+  el('catalog-error').textContent = message;
+  el('catalog-error').hidden = !message;
+}
+
+function getWorker() {
+  worker ??= new Worker(new URL('./worker.js?v=catalog1', import.meta.url));
+  return worker;
+}
+
+function showCatalog() {
+  el('catalog-list').replaceChildren(...catalog.entries.map(entry => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(entry === selected));
+    for (const [tag, text] of [['span', '제' + entry.chapter + '장'], ['span', entry.title], ['small', entry.toc + '쪽']]) {
+      const cell = document.createElement(tag);
+      cell.textContent = text;
+      button.append(cell);
+    }
+    button.onclick = () => {
+      selected = entry;
+      el('manual-mode').open = false;
+      for (const item of el('catalog-list').children) item.setAttribute('aria-pressed', String(item === button));
+      showPreview();
+    };
+    return button;
+  }));
+  showPreview();
+}
+
+function showPreview() {
+  if (!selected) return;
+  const {title, rows, pages} = selected;
+  el('preview-title').textContent = title + ' 기준인원수';
+  el('preview-meta').textContent = 'PDF ' + (pages.length === 1 ? pages[0] : pages.join('·')) + '쪽 · 업무항목 ' + rows.length + '행';
+  el('view-pages').href = manualURL + '#page=' + pages[0];
+  el('view-pages').hidden = false;
+  el('preview-rows').replaceChildren(...rows.map(row => {
+    const tr = document.createElement('tr');
+    tr.classList.toggle('group',row.group || !row.values.length);
+    const values = Array.from({length:5}, (_, i) => row.values[i] ?? '');
+    for (const value of [row.label, row.unit, ...values, row.values.length ? row.factor : '']) {
+      const td = document.createElement('td');
+      td.textContent = value;
+      tr.append(td);
+    }
+    return tr;
+  }));
+  el('preview-rows').closest('.table-view').scrollTop = 0;
+}
+
+function setManual(file, result, local) {
+  if (manualURL?.startsWith('blob:')) URL.revokeObjectURL(manualURL);
+  manual = file;
+  catalog = result;
+  manualURL = local ? URL.createObjectURL(file) : sharedManualURL.href;
+  el('view-manual').href = manualURL;
+  el('reset-manual').hidden = !local;
+  el('download-manual').hidden = !local;
+  if (local) el('download-manual').href = manualURL;
+  else el('download-manual').removeAttribute('href');
+  el('manual-name').textContent = local ? file.name : (result.published ? result.published + ' 조경설계 표준품셈' : '조경설계 표준품셈');
+  el('manual-meta').textContent = (local ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
+  selected = result.entries.find(entry => entry.title === selected?.title) ?? result.entries[0];
+  showCatalog();
+}
+
+async function sharedManual() {
+  const response = await fetch(sharedManualURL, {cache:'no-cache'});
+  if (!response.ok) throw new Error('공용 품셈 원본을 읽지 못했습니다.');
+  return new File([await response.blob()], '조경설계 표준품셈.pdf', {type:'application/pdf'});
+}
+
+async function inspectManual(filePromise, mode) {
+  if (busy) return;
+  const job = ++manualJob;
+  const savedMeta = el('manual-meta').textContent;
+  running(true);
+  status('품셈 원본 확인 중',0);
+  catalogError();
+  try {
+    const file = await filePromise();
+    if (job !== manualJob) return;
+    const engine = getWorker();
+    const result = await new Promise((resolve,reject) => {
+      cancelInspection = () => reject(new Error('품셈 원본 분석 취소'));
+      engine.onerror = () => reject(new Error('품셈 분석 엔진을 실행하지 못했습니다.'));
+      engine.onmessage = ({data}) => {
+        if (job !== manualJob) return;
+        if (data.kind === 'progress') { el('manual-meta').textContent = data.message; status(data.message,data.percent); }
+        else if (data.kind === 'catalog') resolve(data.result);
+        else if (data.kind === 'error') reject(new Error(data.message));
+      };
+      engine.postMessage({kind:'catalog', manual:file});
+    });
+    if (job !== manualJob) return;
+    cancelInspection = undefined;
+    let persistenceError = '';
+    try {
+      if (mode === 'local') await saveManual({file,result});
+      if (mode === 'reset') await deleteManual();
+    } catch {
+      persistenceError = '이 브라우저에 변경사항을 저장하지 못했습니다. 새로고침하면 이전 원본으로 돌아올 수 있습니다.';
+    }
+    setManual(file,result,mode === 'local');
+    catalogError(persistenceError);
+    status('변환 준비됨',0);
+  } catch (error) {
+    if (job !== manualJob) return;
+    el('manual-meta').textContent = savedMeta;
+    catalogError(error.message);
+    if (!selected) el('preview-meta').textContent = '선택된 품셈 항목 없음';
+    status('원본 확인 필요',0);
+  } finally {
+    if (job === manualJob) { cancelInspection = undefined; running(false); }
+  }
+}
+
+el('choose-manual').onclick = () => el('manual-input').click();
+el('manual-input').onchange = ({target}) => {
+  const file = target.files[0];
+  target.value = '';
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) || !file.size || file.size > maxPdf) {
+    catalogError('50MB 이하의 조경설계 표준품셈 전체 PDF를 선택해 주세요.');
+    return;
+  }
+  inspectManual(() => file,'local');
+};
+el('reset-manual').onclick = () => inspectManual(sharedManual,'reset');
+
+async function initCatalog() {
+  const job = manualJob;
+  const saved = await loadManual().catch(() => null);
+  if (job !== manualJob) return;
+  if (saved?.file && saved.result?.entries?.length) {
+    setManual(saved.file,saved.result,true);
+    return;
+  }
+  await inspectManual(sharedManual,'shared');
+}
 
 function showError(message = '') {
   el('error').textContent = message;
@@ -203,7 +350,12 @@ function running(value) {
   if (!value) clearInterval(timer);
 }
 el('cancel').onclick = () => {
+  manualJob++;
+  cancelInspection?.();
+  cancelInspection = undefined;
   worker?.terminate(); worker = undefined;
+  el('manual-meta').textContent = catalog ? (manualURL.startsWith('blob:') ? '이 브라우저에 적용 · ' : '공용 원본 · ') + catalog.pageCount + '쪽' : '';
+  if (!selected) el('preview-meta').textContent = '선택된 품셈 항목 없음';
   running(false); status('변환 취소됨',0); el('convert').focus();
 };
 form.onsubmit = ev => {
@@ -211,7 +363,9 @@ form.onsubmit = ev => {
   if (busy) return;
   showError();
   try {
-    if (!files.length) throw new Error('변환할 PDF를 추가해 주세요.');
+    const useFiles = el('manual-mode').open;
+    if (useFiles && !files.length) throw new Error('변환할 PDF를 추가해 주세요.');
+    if (!useFiles && !selected) throw new Error('품셈 목차에서 변환할 항목을 선택해 주세요.');
     if (!template) throw new Error('웹용 엑셀 양식 ZIP을 선택해 주세요.');
     const settings = options();
     const start = Date.now();
@@ -222,7 +376,7 @@ form.onsubmit = ev => {
       const elapsed = Math.floor((Date.now() - start) / 1000);
       el('elapsed').textContent = [Math.floor(elapsed / 60),elapsed % 60].map(n => String(n).padStart(2,'0')).join(':');
     },250);
-    worker ??= new Worker(new URL('./worker.js',import.meta.url));
+    getWorker();
     worker.onerror = () => {
       worker.terminate(); worker = undefined;
       running(false); status('변환 실패',0); showError('브라우저에서 변환 엔진을 실행하지 못했습니다.');
@@ -244,8 +398,10 @@ form.onsubmit = ev => {
       status('변환 완료',100);
       el('complete').showModal();
     };
-    worker.postMessage({files, template, options:settings});
+    const sections = useFiles ? [] : [{title:selected.title, pages:selected.pages}];
+    worker.postMessage({files:useFiles ? files : [], template, options:settings, sections, manual:useFiles ? null : manual});
   } catch (error) {
     running(false); status('입력 확인 필요',0); showError(error.message);
   }
 };
+initCatalog();

@@ -7,15 +7,15 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=light">
-  <script type="module" src="./app.mjs"></script>
+  <link rel="stylesheet" href="./style.css?v=catalog1">
+  <script type="module" src="./app.mjs?v=catalog1"></script>
 </head>
 <body>
 <header class="masthead">
   <div class="frame brand">
     <img src="../assets/saman-symbol.svg" alt="" width="28" height="28">
     <h1>L-품셈내역</h1>
-    <span class="version">웹 · v1.3.0</span>
+    <span class="version">조경설계 표준품셈</span>
   </div>
 </header>
 <main class="frame">
@@ -23,6 +23,68 @@
     <fieldset id="inputs">
       <legend class="sr-only">변환 설정</legend>
       <div class="layout">
+        <aside class="stack">
+          <section class="sheet catalog-panel">
+            <h2>품셈 원본</h2>
+            <p id="manual-name" class="source-name" aria-live="polite">2024 조경설계 표준품셈</p>
+            <p id="manual-meta" class="subtle"></p>
+            <div class="source-actions">
+              <input id="manual-input" type="file" accept=".pdf,application/pdf" hidden>
+              <button type="button" id="choose-manual">원본 업데이트</button>
+              <a class="button" id="view-manual" href="./standard.pdf" target="_blank" rel="noopener">원본 보기</a>
+              <button type="button" id="reset-manual" hidden>공용 원본으로 복원</button>
+            </div>
+            <details class="publish">
+              <summary>팀 공용 원본 관리</summary>
+              <p class="subtle">업데이트한 PDF를 검증한 뒤 GitHub에서 공용 원본으로 교체합니다. 저장소 쓰기 권한이 필요합니다.</p>
+              <div class="source-actions">
+                <a class="button" id="download-manual" download="standard.pdf" hidden>검증한 원본 받기</a>
+                <a class="button" href="https://github.com/jonghoonc5216/codex/upload/main/%ED%92%88%EC%85%88%EB%82%B4%EC%97%AD" target="_blank" rel="noopener">GitHub에서 교체</a>
+              </div>
+            </details>
+            <p id="catalog-error" role="alert" hidden></p>
+          </section>
+          <section class="sheet catalog-panel">
+            <h2>품셈 목차</h2>
+            <nav id="catalog-list" aria-label="조경설계품셈 목차"></nav>
+          </section>
+          <details class="sheet catalog-panel" id="manual-mode">
+            <summary>개별 PDF 변환</summary>
+            <div class="section-head"><h2>변환 대상 PDF <span class="count" id="file-count">0</span></h2><button type="button" id="clear-files" class="quiet" disabled>목록 비우기</button></div>
+            <div class="drop" id="drop">
+              <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden>
+              <button type="button" id="add-files">
+                <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
+                PDF 추가
+              </button>
+            </div>
+            <ol class="files" id="files" aria-label="PDF 변환 순서"></ol>
+          </details>
+          <section class="sheet catalog-panel">
+            <h2>엑셀 내보내기</h2>
+            <div class="template">
+              <input id="template-input" type="file" accept=".zip,application/zip" hidden>
+              <button type="button" id="choose-template">양식 ZIP 선택</button>
+              <span id="template-name">선택된 양식 없음</span>
+            </div>
+            <label>저장명칭<input name="output" value="(주)삼안 국토개발본부 용역내역서" maxlength="120" required></label>
+          </section>
+        </aside>
+        <div class="stack">
+          <section class="sheet preview" aria-labelledby="preview-title">
+            <div class="section-head">
+              <h2 id="preview-title">기준인원수 미리보기</h2>
+              <a class="button quiet" id="view-pages" target="_blank" rel="noopener" hidden>원본 표 보기</a>
+            </div>
+            <p class="subtle" id="preview-meta" aria-live="polite">목차 준비 중</p>
+            <div class="table-view" tabindex="0" aria-label="선택 항목 기준인원수">
+              <table>
+                <thead><tr><th scope="col">기본업무</th><th scope="col">단위</th><th scope="col">기술사</th><th scope="col">특급</th><th scope="col">고급</th><th scope="col">중급</th><th scope="col">초급</th><th scope="col">환산계수</th></tr></thead>
+                <tbody id="preview-rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <div class="settings">
         <div class="sheet">
           <section>
             <h2>사업 정보</h2>
@@ -58,29 +120,11 @@
         </div>
         <div class="sheet">
           <section>
-            <div class="section-head"><h2>변환 대상 PDF <span class="count" id="file-count">0</span></h2><button type="button" id="clear-files" class="quiet" disabled>목록 비우기</button></div>
-            <div class="drop" id="drop">
-              <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden>
-              <button type="button" id="add-files">
-                <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
-                PDF 추가
-              </button>
-            </div>
-            <ol class="files" id="files" aria-label="PDF 변환 순서"></ol>
-          </section>
-          <section>
-            <h2>엑셀 내보내기</h2>
-            <div class="template">
-              <input id="template-input" type="file" accept=".zip,application/zip" hidden>
-              <button type="button" id="choose-template">양식 ZIP 선택</button>
-              <span id="template-name">선택된 양식 없음</span>
-            </div>
-            <label>저장명칭<input name="output" value="(주)삼안 국토개발본부 용역내역서" maxlength="120" required></label>
-          </section>
-          <section>
             <div class="section-head"><h2>노임단가 <small>건설 부문</small></h2><label class="year"><span class="sr-only">노임단가 기준연도</span><select id="labor-year" name="labor_year"></select></label></div>
             <div id="rates" class="fields rates"></div>
           </section>
+        </div>
+          </div>
         </div>
       </div>
     </fieldset>

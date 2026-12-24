@@ -13,7 +13,8 @@ for name in ("DEFAULT_TEMPLATE", "DEFAULT_PDF", "DEFAULT_OUTPUT"):
     core = "".join(line for line in core.splitlines(keepends=True) if not line.startswith(f"{name} = "))
 core = core.replace(
     "    progress_file: Path | None = None,\n) -> list[ExtractResult]:",
-    "    progress_file: Path | None = None,\n    progress=None,\n) -> list[ExtractResult]:",
+    "    progress_file: Path | None = None,\n    progress=None,\n"
+    "    source_pages: dict[str, list[int]] | None = None,\n) -> list[ExtractResult]:",
 )
 start = core.index("def build_workbook(")
 head, tail = core[:start], core[start:]
@@ -29,6 +30,17 @@ tail = tail.replace(
 offset = tail.index("    pdf_paths = [")
 tail = tail[:offset] + tail[offset:].replace("write_progress(progress_file, ", "report(").replace(
     "write_progress(\n            progress_file,\n", "report(\n"
+)
+head = head.replace("def extract_pdf(pdf_path: Path)", "def extract_pdf(pdf_path: Path, pages: list[int] | None = None)")
+head = head.replace(
+    "    with pdfplumber.open(pdf_path) as pdf:\n        for page_index, page in enumerate(pdf.pages, start=1):",
+    "    with pdfplumber.open(pdf_path, pages=pages) as pdf:\n"
+    "        for page in pdf.pages:\n            page_index = page.page_number",
+)
+tail = tail.replace(
+    "        result = extract_pdf(pdf_path)",
+    "        pages = source_pages.get(pdf_path.name) if source_pages else None\n"
+    "        result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)",
 )
 head = head.replace("            note_cell.value = value\n",
                     "            note_cell.value = value\n"

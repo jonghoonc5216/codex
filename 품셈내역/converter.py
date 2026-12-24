@@ -275,15 +275,16 @@ def parse_work_items(table: list[list[object]]) -> list[WorkItem]:
     return items
 
 
-def extract_pdf(pdf_path: Path) -> ExtractResult:
+def extract_pdf(pdf_path: Path, pages: list[int] | None = None) -> ExtractResult:
     raw_tables: list[list[list[str]]] = []
     header_lines: list[str] = []
     note_lines: list[str] = []
     items: list[WorkItem] = []
     warnings: list[str] = []
 
-    with pdfplumber.open(pdf_path) as pdf:
-        for page_index, page in enumerate(pdf.pages, start=1):
+    with pdfplumber.open(pdf_path, pages=pages) as pdf:
+        for page in pdf.pages:
+            page_index = page.page_number
             page_header_lines, page_note_lines = split_pdf_context(page.extract_text() or "")
             header_lines.extend(line for line in page_header_lines if line not in header_lines)
             note_lines.extend(line for line in page_note_lines if line not in note_lines)
@@ -1876,6 +1877,7 @@ def build_workbook(
     construction_cost: str | None = None,
     progress_file: Path | None = None,
     progress=None,
+    source_pages: dict[str, list[int]] | None = None,
 ) -> list[ExtractResult]:
     def report(percent, message):
         if progress is not None:
@@ -1913,7 +1915,8 @@ def build_workbook(
             8 + round((pdf_index / pdf_count) * 62),
             f"PDF 분석 중 ({pdf_index + 1}/{pdf_count}): {pdf_path.name}",
         )
-        result = extract_pdf(pdf_path)
+        pages = source_pages.get(pdf_path.name) if source_pages else None
+        result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)
         results.append(result)
         display_title = strip_leading_pdf_number(pdf_path.stem)
         base = sanitize_sheet_base(display_title)

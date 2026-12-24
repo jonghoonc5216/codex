@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 import converter
+from catalog import build_catalog
 
 
 TEMPLATE_HASHES = {
@@ -33,6 +34,13 @@ def unpack_templates(source, folder):
         raise ValueError("공식 v1.3.0 웹용 양식 ZIP을 선택해 주세요. 압축을 풀거나 내용물을 수정하면 사용할 수 없습니다.") from exc
 
 
+def inspect_catalog(progress):
+    try:
+        return json.dumps(build_catalog("/manual.pdf", progress), ensure_ascii=False)
+    except Exception as exc:
+        return json.dumps({"error": str(exc)[:500] or "품셈 원본을 분석하지 못했습니다."}, ensure_ascii=False)
+
+
 def convert(payload, progress):
     request = json.loads(payload)
     options = request["options"]
@@ -48,6 +56,16 @@ def convert(payload, progress):
             converter.FINAL_SHEET_TEMPLATE = folder / "final_sheet_template.xlsx"
 
             paths = []
+            sections = request.get("sections", [])
+            source_pages = {}
+            for index, section in enumerate(sections):
+                name = section["title"] + " (조경설계품셈).pdf"
+                subfolder = folder / f"section-{index}"
+                subfolder.mkdir()
+                path = subfolder / name
+                shutil.copyfile("/manual.pdf", path)
+                paths.append(path)
+                source_pages[name] = section["pages"]
             for index, name in enumerate(names):
                 if name in ("", ".", "..") or "/" in name or "\\" in name or not name.lower().endswith(".pdf"):
                     raise ValueError("PDF 파일명을 확인해 주세요.")
@@ -64,7 +82,7 @@ def convert(payload, progress):
                 options["optional_sheet_template"] = converter.OPTION_BASIC_INTERPOLATION
             results = converter.build_workbook(
                 template_path=folder / "template.xlsx", pdf_paths=paths, output_path=output,
-                progress=progress, **options,
+                progress=progress, source_pages=source_pages, **options,
             )
             shutil.move(output, "/result.xlsx")
         return json.dumps({
