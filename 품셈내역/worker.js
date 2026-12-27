@@ -41,6 +41,11 @@ self.onmessage = async ({data}) => {
       return;
     }
     python.FS.writeFile('/templates.zip', new Uint8Array(await data.template.arrayBuffer()));
+    if (data.kind === 'template') {
+      const result = JSON.parse(python.runPython('browser_engine.inspect_templates()'));
+      self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'template'});
+      return;
+    }
     for (let i = 0; i < data.files.length; i += 1) {
       python.FS.writeFile('/input-' + i, new Uint8Array(await data.files[i].arrayBuffer()));
     }

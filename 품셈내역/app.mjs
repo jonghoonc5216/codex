@@ -1,4 +1,4 @@
-import { loadManual, saveManual, deleteManual } from './manual-store.mjs';
+import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate } from './manual-store.mjs?v=template1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -13,7 +13,8 @@ const labels = ['기술사','특급기술자','고급기술자','중급기술자
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
 let files = [], template, worker, timer, resultURL, busy = false;
-let manual, manualURL, catalog, selected, cancelInspection, manualJob = 0;
+let initializing = true;
+let manual, manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
 const sharedManualURL = new URL('./standard.pdf', import.meta.url);
 
 function catalogError(message = '') {
@@ -22,8 +23,22 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=catalog1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=template1', import.meta.url));
   return worker;
+}
+
+function inspectFile(request, progress) {
+  const engine = getWorker();
+  return new Promise((resolve, reject) => {
+    cancelInspection = () => reject(new Error('파일 검사 취소'));
+    engine.onerror = () => reject(new Error('변환 엔진을 실행하지 못했습니다.'));
+    engine.onmessage = ({data}) => {
+      if (data.kind === 'progress') progress?.(data.message, data.percent);
+      else if (data.kind === request.kind) resolve(data.result);
+      else if (data.kind === 'error') reject(new Error(data.message));
+    };
+    engine.postMessage(request);
+  });
 }
 
 function showCatalog() {
@@ -92,27 +107,19 @@ async function sharedManual() {
 
 async function inspectManual(filePromise, mode) {
   if (busy) return;
-  const job = ++manualJob;
+  const job = ++inspectionJob;
   const savedMeta = el('manual-meta').textContent;
   running(true);
   status('품셈 원본 확인 중',0);
   catalogError();
   try {
     const file = await filePromise();
-    if (job !== manualJob) return;
-    const engine = getWorker();
-    const result = await new Promise((resolve,reject) => {
-      cancelInspection = () => reject(new Error('품셈 원본 분석 취소'));
-      engine.onerror = () => reject(new Error('품셈 분석 엔진을 실행하지 못했습니다.'));
-      engine.onmessage = ({data}) => {
-        if (job !== manualJob) return;
-        if (data.kind === 'progress') { el('manual-meta').textContent = data.message; status(data.message,data.percent); }
-        else if (data.kind === 'catalog') resolve(data.result);
-        else if (data.kind === 'error') reject(new Error(data.message));
-      };
-      engine.postMessage({kind:'catalog', manual:file});
+    if (job !== inspectionJob) return;
+    const result = await inspectFile({kind:'catalog', manual:file}, (message, percent) => {
+      el('manual-meta').textContent = message;
+      status(message, percent);
     });
-    if (job !== manualJob) return;
+    if (job !== inspectionJob) return;
     cancelInspection = undefined;
     let persistenceError = '';
     try {
@@ -125,13 +132,13 @@ async function inspectManual(filePromise, mode) {
     catalogError(persistenceError);
     status('변환 준비됨',0);
   } catch (error) {
-    if (job !== manualJob) return;
+    if (job !== inspectionJob) return;
     el('manual-meta').textContent = savedMeta;
     catalogError(error.message);
     if (!selected) el('preview-meta').textContent = '선택된 품셈 항목 없음';
     status('원본 확인 필요',0);
   } finally {
-    if (job === manualJob) { cancelInspection = undefined; running(false); }
+    if (job === inspectionJob) { cancelInspection = undefined; running(false); }
   }
 }
 
@@ -149,9 +156,9 @@ el('manual-input').onchange = ({target}) => {
 el('reset-manual').onclick = () => inspectManual(sharedManual,'reset');
 
 async function initCatalog() {
-  const job = manualJob;
+  const job = inspectionJob;
   const saved = await loadManual().catch(() => null);
-  if (job !== manualJob) return;
+  if (job !== inspectionJob) return;
   if (saved?.file && saved.result?.entries?.length) {
     setManual(saved.file,saved.result,true);
     return;
@@ -306,15 +313,62 @@ for (const type of ['dragover','dragleave','drop']) {
     if (type === 'drop') addFiles(event.dataTransfer.files);
   });
 }
+function isTemplate(file) {
+  return file instanceof File && /\.zip$/i.test(file.name) && file.size > 0 && file.size <= 2_000_000;
+}
+
+function setTemplate(file, saved) {
+  template = file;
+  el('choose-template').textContent = '양식 ZIP 변경';
+  el('template-name').textContent = file.name;
+  el('template-storage').textContent = saved
+    ? '이 브라우저에 저장됨'
+    : '양식을 저장하지 못했습니다. 현재 탭에서 사용할 수 있습니다.';
+  el('template-storage').hidden = false;
+}
+
+function templateError(message = '') {
+  el('template-error').textContent = message;
+  el('template-error').hidden = !message;
+}
+
+async function initTemplate() {
+  const saved = await loadTemplate().catch(() => null);
+  if (isTemplate(saved)) setTemplate(saved, true);
+}
+
 el('choose-template').onclick = () => el('template-input').click();
-el('template-input').onchange = ({target}) => {
+el('template-input').onchange = async ({target}) => {
   const file = target.files[0];
-  if (file && (/\.zip$/i.test(file.name) && file.size <= 2_000_000)) {
-    template = file;
-    el('template-name').textContent = file.name;
-    showError();
-  } else if (file) showError('2MB 이하의 웹용 엑셀 양식 ZIP을 선택해 주세요.');
   target.value = '';
+  if (!file || busy || el('choose-template').disabled) return;
+  if (!isTemplate(file)) {
+    templateError('2MB 이하의 웹용 엑셀 양식 ZIP을 선택해 주세요.');
+    return;
+  }
+  const job = ++inspectionJob;
+  templateError();
+  running(true);
+  status('엑셀 양식 확인 중', 0);
+  try {
+    await inspectFile({kind:'template', template:file});
+    if (job !== inspectionJob) return;
+    cancelInspection = undefined;
+    running(true, false);
+    const saved = await saveTemplate(file).then(() => true, () => false);
+    setTemplate(file, saved);
+    showError();
+    status('변환 준비됨', 0);
+  } catch (error) {
+    if (job !== inspectionJob) return;
+    templateError(error.message);
+    status(template ? '변환 준비됨' : '양식 선택 필요', 0);
+  } finally {
+    if (job === inspectionJob) {
+      cancelInspection = undefined;
+      running(false);
+    }
+  }
 };
 
 function options() {
@@ -342,15 +396,15 @@ function options() {
     labor_rates: labels.map((name, i) => readNumber('rate' + i, name)),
   };
 }
-function running(value) {
+function running(value, cancelable = true) {
   busy = value;
   el('inputs').disabled = value;
-  el('convert').disabled = value;
-  el('cancel').hidden = !value;
+  el('convert').disabled = value || initializing;
+  el('cancel').hidden = !value || !cancelable;
   if (!value) clearInterval(timer);
 }
 el('cancel').onclick = () => {
-  manualJob++;
+  inspectionJob++;
   cancelInspection?.();
   cancelInspection = undefined;
   worker?.terminate(); worker = undefined;
@@ -360,7 +414,7 @@ el('cancel').onclick = () => {
 };
 form.onsubmit = ev => {
   ev.preventDefault();
-  if (busy) return;
+  if (busy || initializing) return;
   showError();
   try {
     const useFiles = el('manual-mode').open;
@@ -404,4 +458,8 @@ form.onsubmit = ev => {
     running(false); status('입력 확인 필요',0); showError(error.message);
   }
 };
-initCatalog();
+Promise.all([initTemplate(), initCatalog()]).then(() => {
+  initializing = false;
+  el('choose-template').disabled = false;
+  el('convert').disabled = busy;
+});

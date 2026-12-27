@@ -5,10 +5,15 @@ function access(mode, callback) {
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const transaction = db.transaction('files', mode);
-      const request = callback(transaction.objectStore('files'));
-      transaction.oncomplete = () => { db.close(); resolve(request.result); };
-      transaction.onabort = () => { db.close(); reject(transaction.error); };
+      try {
+        const transaction = db.transaction('files', mode);
+        const request = callback(transaction.objectStore('files'));
+        transaction.oncomplete = () => { db.close(); resolve(request.result); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      } catch (error) {
+        db.close();
+        reject(error);
+      }
     };
   });
 }
@@ -16,3 +21,5 @@ function access(mode, callback) {
 export const loadManual = () => access('readonly', store => store.get('revision'));
 export const saveManual = value => access('readwrite', store => store.put(value, 'revision'));
 export const deleteManual = () => access('readwrite', store => store.delete('revision'));
+export const loadTemplate = () => access('readonly', store => store.get('template'));
+export const saveTemplate = file => access('readwrite', store => store.put(file, 'template'));

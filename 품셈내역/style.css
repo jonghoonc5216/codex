@@ -25,7 +25,7 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .source-actions .button,.source-actions button{font-size:.79rem}
 .publish{margin-top:13px;color:var(--muted);font-size:.79rem}
 .publish summary{cursor:pointer}
-#catalog-error{margin-top:10px;color:var(--accent);overflow-wrap:anywhere}
+#catalog-error,#template-error{margin-top:10px;color:var(--accent);overflow-wrap:anywhere}
 #catalog-list{display:grid;gap:6px}
 #catalog-list button{width:100%;grid-template-columns:3rem minmax(0,1fr) auto;justify-items:start;gap:5px;text-align:left;background:var(--input)}
 #catalog-list button span:first-child{white-space:nowrap;font-size:.77rem}
@@ -78,8 +78,8 @@ button:disabled{opacity:.44;cursor:default}
 .file-tools{display:flex;gap:4px}
 .file-tools button{width:34px;padding:0;background:#fff}
 .file-tools svg{width:16px;height:16px}
-.template{display:flex;align-items:center;gap:9px;margin-bottom:10px;color:var(--muted)}
-#template-name{min-width:0;overflow-wrap:anywhere}
+.template{display:flex;align-items:flex-start;gap:9px;margin-bottom:10px;color:var(--muted)}
+.template div{min-width:0;overflow-wrap:anywhere}
 .template button{flex-shrink:0}
 .year select{min-height:34px}
 .actions{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:8px;position:sticky;bottom:8px;z-index:2}

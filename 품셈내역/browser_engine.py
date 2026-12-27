@@ -41,6 +41,15 @@ def inspect_catalog(progress):
         return json.dumps({"error": str(exc)[:500] or "품셈 원본을 분석하지 못했습니다."}, ensure_ascii=False)
 
 
+def inspect_templates():
+    try:
+        with TemporaryDirectory() as directory:
+            unpack_templates("/templates.zip", Path(directory))
+    except ValueError as exc:
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
+    return "{}"
+
+
 def convert(payload, progress):
     request = json.loads(payload)
     options = request["options"]
