@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from ezdxf.lldxf.encoding import decode_dxf_unicode
+
 try:
     from openpyxl import Workbook, load_workbook
     from openpyxl.formatting.rule import FormulaRule
@@ -209,7 +211,7 @@ def iter_dxf_entities(lines: list[str]):
 def entity_layer(entity_lines: list[str]) -> str:
     for i in range(2, len(entity_lines) - 1, 2):
         if entity_lines[i].strip() == "8":
-            return entity_lines[i + 1].strip()
+            return decode_dxf_unicode(entity_lines[i + 1].strip())
     return ""
 
 
@@ -1189,7 +1191,7 @@ def dxf_text_content(entity_lines: list[str], entity_type: str) -> str:
     text_parts = dxf_pair_values(entity_lines, "1")
     if entity_type == "MTEXT":
         text_parts = dxf_pair_values(entity_lines, "3") + text_parts
-    text = "".join(text_parts)
+    text = decode_dxf_unicode("".join(text_parts))
     text = text.replace("\\P", " ").replace("\\~", " ").strip()
     return re.sub(r"\s+", " ", text)
 
@@ -1357,6 +1359,7 @@ def read_dxf_cadastral_components(
     path: Path,
     *,
     boundary_layer: str = "",
+    boundary_aliases: set[str] | None = None,
     parcel_layer: str = "연속지적도",
     label_layer: str = "연속지적도",
 ) -> tuple[list[dict], list[CadastralParcel], dict[str, list[int]]]:
@@ -1367,7 +1370,9 @@ def read_dxf_cadastral_components(
     site_texts: list[CadastralText] = []
 
     def is_boundary(layer: str) -> bool:
-        return layer == boundary_layer if boundary_layer else is_site_boundary_layer(layer)
+        if boundary_layer:
+            return layer == boundary_layer
+        return is_site_boundary_layer(layer) or layer in (boundary_aliases or ())
 
     def add_polygon_entity(layer: str, vertices: list[Point]) -> None:
         if len(vertices) < 3:
@@ -2878,7 +2883,7 @@ def existing_dxf_layer_names(lines: list[str]) -> set[str]:
             scan = index + 2
             while scan < end_index - 1 and lines[scan].strip() != "0":
                 if lines[scan].strip() == "2":
-                    names.add(lines[scan + 1].strip())
+                    names.add(decode_dxf_unicode(lines[scan + 1].strip()))
                     break
                 scan += 2
             index = scan

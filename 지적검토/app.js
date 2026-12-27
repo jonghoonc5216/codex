@@ -9,7 +9,7 @@ const state = {
   connected: false, launching: false, rememberedKey: false, savingKey: false,
   outdatedTool: false,
   file: null, token: null, busy: false, regions: [], preview: null, summary: {},
-  selected: new Set(), excluded: new Set(),
+  selected: new Set(), excluded: new Set(), included: new Set(), cuts: new Map(),
 };
 const canvas = byId("map");
 const view = { zoom: 1, x: 0, y: 0, drag: null };
@@ -34,11 +34,15 @@ function refreshControls() {
   byId("resolve").disabled = busy || !state.connected || !state.regions.length || !hasCredentials();
   byId("generate").disabled = busy || !state.connected || !state.regions.length || !hasCredentials()
     || state.regions.some(({ input }) => !/^\d{10}$/.test(input.value));
-  for (const id of ["rememberKey", "apiKey", "outputName", "adminName", "adminScope", ...Object.values(layerFields)]) {
+  for (const id of ["rememberKey", "apiKey", "outputName", "adminName", "adminScope", "renameSource", "renameName", ...Object.values(layerFields)]) {
     byId(id).disabled = busy;
   }
   for (const { input } of state.regions) input.disabled = state.busy;
   byId("applyLayers").disabled = busy || !state.connected || !state.token;
+  const renameSource = byId("renameSource").value;
+  const renameName = byId("renameName").value.trim();
+  byId("renameLayer").disabled = busy || !state.connected || !state.token
+    || !renameSource || !renameName || renameName === renameSource;
   byId("apiKey").placeholder = state.rememberedKey && byId("rememberKey").checked
     ? "이 PC에 저장된 키 사용" : "개인 API 키 입력";
   refreshSelection();
@@ -184,32 +188,59 @@ function renderLayers(layers, roles) {
     return row;
   });
   byId("layerRows").replaceChildren(...rows);
+  const renameSource = byId("renameSource");
+  const previousName = renameSource.value;
+  renameSource.replaceChildren(new Option("레이어 선택", ""), ...layers
+    .filter((layer) => !["0", "defpoints"].includes(layer.name.toLowerCase()))
+    .map((layer) => new Option(layer.name, layer.name)));
+  renameSource.value = [...renameSource.options].some((option) => option.value === previousName)
+    ? previousName : roles.boundary;
   byId("layerCount").textContent = `레이어 목록 (${number.format(layers.length)})`;
   byId("layerSettings").hidden = false;
   byId("layerPlaceholder").hidden = true;
 }
 
 function candidateOptions() {
-  const options = state.preview?.parcels.filter((parcel) => parcel.included) || [];
-  byId("parcelPicker").replaceChildren(new Option("편입 필지 선택", ""), ...options.map((parcel) =>
-    new Option((parcel.label || `필지 ${parcel.id + 1}`) + (state.excluded.has(parcel.id) ? " (제외)" : ""), parcel.id)));
+  const options = state.preview?.parcels || [];
+  byId("parcelPicker").replaceChildren(new Option("도면 필지 선택", ""), ...options.map((parcel) => {
+    const status = state.excluded.has(parcel.id) ? " (제외)" : parcel.included ? "" : " (주변)";
+    return new Option((parcel.label || `필지 ${parcel.id + 1}`) + status, parcel.id);
+  }));
 }
 
 function refreshSelection() {
-  const active = [...state.selected].some((id) => !state.excluded.has(id));
-  const excluded = [...state.selected].some((id) => state.excluded.has(id));
+  const selected = [...state.selected];
+  const active = selected.some((id) => state.included.has(id) && !state.excluded.has(id));
+  const excluded = selected.some((id) => state.excluded.has(id));
   const editable = state.connected && !state.busy && state.token;
   byId("parcelSelection").textContent = state.selected.size
     ? `${number.format(state.selected.size)}필지 선택` : "클릭으로 선택 · Shift+클릭으로 추가";
   byId("excludeParcel").disabled = !editable || !active;
   byId("includeParcel").disabled = !editable || !excluded;
+  byId("cutParcel").disabled = !editable || !selected.length || selected.every((id) => state.cuts.has(id));
+  byId("uncutParcel").disabled = !editable || !selected.some((id) => state.cuts.has(id));
   byId("clearSelection").disabled = !state.selected.size;
   byId("parcelPicker").value = state.selected.size === 1 ? [...state.selected][0] : "";
   const scope = byId("adminScope").value;
   const targetAvailable = scope === "assign-selected" ? active
     : scope === "assign-unassigned" ? state.summary.missing_admin_count : state.summary.included_count;
   byId("assignAdmin").disabled = !editable || !targetAvailable || !byId("adminName").value.trim();
-  byId("restoreAdmin").disabled = !editable || !state.selected.size;
+  byId("restoreAdmin").disabled = !editable || !selected.some((id) => state.included.has(id));
+}
+
+function renderEditFiles(result) {
+  for (const [kind, id] of Object.entries({ drawing: "renamedDownload", cut: "cutDownload" })) {
+    const link = byId(id);
+    const file = result.editFiles?.[kind];
+    link.hidden = !file;
+    if (file) setDownload(link, file);
+  }
+  const area = byId("cutArea");
+  area.hidden = !state.cuts.size;
+  const cuts = [...state.cuts.values()];
+  const inside = cuts.reduce((sum, item) => sum + item.insideArea, 0);
+  const outside = cuts.reduce((sum, item) => sum + item.outsideArea, 0);
+  area.textContent = `절단 ${number.format(cuts.length)}필지 · CAD 면적 안쪽 ${number.format(inside)} / 바깥쪽 ${number.format(outside)}`;
 }
 
 function renderReview(result) {
@@ -218,10 +249,13 @@ function renderReview(result) {
   if (newDrawing) {
     state.preview = result.preview;
     state.selected.clear();
+    state.included = new Set((state.preview?.parcels || []).filter((parcel) => parcel.included).map((parcel) => parcel.id));
     renderLayers(result.layers, result.roles);
     byId("mapPlaceholderMessage").textContent = result.analysisError || "도면을 분석하면 여기에 표시됩니다.";
   }
   state.excluded = new Set(result.excluded);
+  state.cuts = new Map((result.cuts || []).map((cut) => [cut.id, cut]));
+  renderEditFiles(result);
   byId("results").hidden = true;
   const note = byId("regionNote");
   const unassigned = byId("unassigned");
@@ -271,8 +305,10 @@ function renderReview(result) {
   if (newDrawing) updateMap();
   else drawMap();
   refreshControls();
-  showStatus(result.analysisError || `편입 필지 ${number.format(summary.included_count)}개${summary.excluded_count ? ` · 제외 ${number.format(summary.excluded_count)}개` : ""}`,
-    result.analysisError ? "error" : "");
+  const editOnly = result.analysisError && state.preview?.parcels.length;
+  const message = editOnly ? "편입 필지를 자동 판정하지 못했습니다. 미리보기에서 도형을 선택해 자를 수 있습니다."
+    : result.analysisError || `편입 필지 ${number.format(summary.included_count)}개${summary.excluded_count ? ` · 제외 ${number.format(summary.excluded_count)}개` : ""}`;
+  showStatus(message, result.analysisError && !editOnly ? "error" : "");
 }
 
 function setFile(file) {
@@ -288,6 +324,9 @@ function setFile(file) {
   state.summary = {};
   state.selected.clear();
   state.excluded.clear();
+  state.included.clear();
+  state.cuts.clear();
+  renderEditFiles({});
   byId("fileName").textContent = file.name;
   byId("fileHint").textContent = `${number.format(file.size / 1024)} KB · 클릭해서 변경`;
   byId("regionTable").hidden = true;
@@ -295,6 +334,8 @@ function setFile(file) {
   byId("results").hidden = true;
   byId("regionRows").replaceChildren();
   byId("layerSettings").hidden = true;
+  byId("renameName").value = "";
+  byId("layerRename").open = false;
   byId("layerPlaceholder").hidden = false;
   byId("excludedMetric").hidden = true;
   byId("excludedLegend").hidden = true;
@@ -395,18 +436,21 @@ function drawMap() {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(density, 0, 0, density, 0, 0);
 
-  function polygon(points, stroke, fill, lineWidth, dashed = false) {
+  function polygon(points, stroke, fill, lineWidth, dashed = false, holes = []) {
     if (points.length < 3) return;
     ctx.beginPath();
-    ctx.moveTo(originX + points[0][0] * scale, originY + points[0][1] * scale);
-    for (let i = 1; i < points.length; i++) {
-      const [x, y] = points[i];
-      ctx.lineTo(originX + x * scale, originY + y * scale);
+    for (const ring of [points, ...holes]) {
+      if (ring.length < 3) continue;
+      ctx.moveTo(originX + ring[0][0] * scale, originY + ring[0][1] * scale);
+      for (let i = 1; i < ring.length; i++) {
+        const [x, y] = ring[i];
+        ctx.lineTo(originX + x * scale, originY + y * scale);
+      }
+      ctx.closePath();
     }
-    ctx.closePath();
     if (fill) {
       ctx.fillStyle = fill;
-      ctx.fill();
+      ctx.fill("evenodd");
     }
     ctx.strokeStyle = stroke;
     ctx.lineWidth = lineWidth;
@@ -415,14 +459,15 @@ function drawMap() {
   }
 
   for (const parcel of geometry.parcels) {
-    if (!parcel.included) polygon(parcel.points, "#91a99b", "#f3f7f0aa", 0.8);
-  }
-  for (const parcel of geometry.parcels) {
-    if (!parcel.included) continue;
     const selected = state.selected.has(parcel.id);
     const excluded = state.excluded.has(parcel.id);
-    const stroke = selected ? "#1862a8" : excluded ? "#aa5e32" : "#527b54";
-    polygon(parcel.points, stroke, excluded ? "#f7e2cfdb" : "#b7d994c9", selected ? 2.4 : 1, excluded);
+    const stroke = selected ? "#1862a8" : excluded ? "#aa5e32" : parcel.included ? "#527b54" : "#91a99b";
+    const fill = excluded ? "#f7e2cfdb" : parcel.included ? "#b7d994c9" : "#f3f7f0aa";
+    polygon(parcel.points, stroke, fill, selected ? 2.4 : 1, excluded);
+  }
+  for (const cut of state.cuts.values()) {
+    for (const [outer, ...holes] of cut.outside) polygon(outer, "#667772", "#d9dfdce3", 1.2, true, holes);
+    for (const [outer, ...holes] of cut.inside) polygon(outer, "#176143", "#85c39bdc", 2, false, holes);
   }
   for (const points of geometry.sites) polygon(points, "#c32132", null, 2.5);
   if (byId("showLabels").checked) {
@@ -478,7 +523,7 @@ function parcelAt(clientX, clientY) {
   const y = (clientY - rect.top - originY) / scale;
   let closest = null;
   for (const parcel of state.preview.parcels) {
-    if (!parcel.included || parcel.points.length < 3 || (closest && parcel.area >= closest.area)) continue;
+    if (parcel.points.length < 3 || (closest && parcel.area >= closest.area)) continue;
     let inside = false;
     for (let i = 0, j = parcel.points.length - 1; i < parcel.points.length; j = i++) {
       const [xi, yi] = parcel.points[i];
@@ -560,7 +605,7 @@ byId("adminScope").addEventListener("change", refreshSelection);
 function updateReview(action) {
   run("편입 필지 재검토 중입니다.", async () => {
     renderReview(await post(`/api/work/${state.token}/review`, {
-      action, selected: [...state.selected], adminName: byId("adminName").value,
+      action, selected: [...state.selected].filter((id) => state.included.has(id)), adminName: byId("adminName").value,
     }));
   });
 }
@@ -569,6 +614,27 @@ byId("excludeParcel").addEventListener("click", () => updateReview("exclude"));
 byId("includeParcel").addEventListener("click", () => updateReview("restore"));
 byId("assignAdmin").addEventListener("click", () => updateReview(byId("adminScope").value));
 byId("restoreAdmin").addEventListener("click", () => updateReview("restore-admin"));
+
+function cutParcels(action) {
+  run("구역계 기준으로 필지 경계를 계산하고 있습니다.", async () => {
+    renderReview(await post(`/api/work/${state.token}/cut`, { action, selected: [...state.selected] }));
+    showStatus(action === "cut" ? "절단 경계를 만들었습니다." : "선택한 필지의 자르기를 취소했습니다.");
+  });
+}
+
+byId("cutParcel").addEventListener("click", () => cutParcels("cut"));
+byId("uncutParcel").addEventListener("click", () => cutParcels("uncut"));
+byId("renameSource").addEventListener("change", refreshControls);
+byId("renameName").addEventListener("input", refreshControls);
+byId("renameLayer").addEventListener("click", () => run("DXF 레이어 이름을 변경하고 있습니다.", async () => {
+  const oldName = byId("renameSource").value;
+  const newName = byId("renameName").value.trim();
+  const result = await post(`/api/work/${state.token}/rename`, { oldName, newName });
+  byId("renameName").value = "";
+  renderReview(result);
+  byId("renameSource").value = newName;
+  if (!result.analysisError) showStatus(`레이어 이름 변경 · ${oldName} → ${newName}`);
+}));
 
 function analyzeDrawing() {
   run("DXF에서 구역계와 편입 필지를 읽고 있습니다.", async () => {
@@ -619,8 +685,8 @@ async function connect() {
     });
     if (!response.ok) throw new Error();
     const info = await response.json();
-    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 3;
-    if (info.app !== "l-jijeok-pc" || info.protocol !== 3) throw new Error();
+    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 4;
+    if (info.app !== "l-jijeok-pc" || info.protocol !== 4) throw new Error();
     state.connected = true;
     state.rememberedKey = info.rememberedKey === true;
     if (state.rememberedKey) byId("rememberKey").checked = true;

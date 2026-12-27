@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import cadastral_core as core
+from drawing_edits import rename_dxf_layer, split_parcels
 
 
 def layer_catalog(path: Path) -> list[dict]:
@@ -26,12 +27,17 @@ def layer_catalog(path: Path) -> list[dict]:
     return sorted(layers.values(), key=lambda layer: layer["name"].casefold())
 
 
-def preview_geometry(path, components, entries, label_layer):
-    sites, parcels, _ = components
+def site_extents(sites):
     min_x = min(site["bbox"][0] for site in sites)
     min_y = min(site["bbox"][1] for site in sites)
     max_x = max(site["bbox"][2] for site in sites)
     max_y = max(site["bbox"][3] for site in sites)
+    return min_x, min_y, max_x, max_y
+
+
+def preview_geometry(path, components, entries, label_layer):
+    sites, parcels, _ = components
+    min_x, min_y, max_x, max_y = site_extents(sites)
     span = max(max_x - min_x, max_y - min_y)
     if not math.isfinite(span) or span <= 0:
         return None
@@ -98,11 +104,13 @@ class DrawingReview:
         self.path = path
         self.layers = layer_catalog(path)
         self.roles = self.default_roles()
+        self.boundary_aliases: set[str] = set()
         self.components = None
         self.base_entries = []
         self.initial_summary = {}
         self.excluded: set[int] = set()
         self.admin_overrides: dict[int, str] = {}
+        self.cuts: dict[int, dict] = {}
         self.analysis_error = ""
 
     def default_roles(self):
@@ -138,10 +146,12 @@ class DrawingReview:
         self.initial_summary = {}
         self.excluded.clear()
         self.admin_overrides.clear()
+        self.cuts.clear()
         self.analysis_error = ""
         try:
             self.components = core.read_dxf_cadastral_components(
                 self.path, boundary_layer=roles["boundary"],
+                boundary_aliases=self.boundary_aliases,
                 parcel_layer=roles["parcels"], label_layer=roles["labels"],
             )
             self.base_entries, self.initial_summary = core.included_parcel_region_entries_from_dxf(
@@ -149,6 +159,81 @@ class DrawingReview:
             )
         except RuntimeError as error:
             self.analysis_error = str(error)
+
+    def rename_layer(self, destination, old, new):
+        names = {layer["name"].casefold(): layer["name"] for layer in self.layers}
+        if not old or old.casefold() not in names or old == new:
+            raise ValueError("변경할 레이어와 새 이름을 확인해주세요.")
+        if new.casefold() in names and old.casefold() != new.casefold():
+            raise ValueError("도면에 같은 이름의 레이어가 이미 있습니다.")
+        old = names[old.casefold()]
+        rename_dxf_layer(self.path, destination, old, new)
+        updated = DrawingReview(destination)
+        roles = {role: new if value == old else value for role, value in self.roles.items()}
+        updated.boundary_aliases = {new if name == old else name for name in self.boundary_aliases}
+        if not roles["boundary"] and core.is_site_boundary_layer(old):
+            updated.boundary_aliases.add(new)
+        updated.analyze(roles)
+        if not self.components or not updated.components:
+            return updated
+        old_sites, old_parcels, _ = self.components
+        new_sites, new_parcels, _ = updated.components
+        candidates = {entry["parcel_index"] for entry in updated.base_entries}
+
+        def same_parcel(index):
+            return index < len(new_parcels) and (
+                old_parcels[index].label == new_parcels[index].label
+                and core.polygon_identity(old_parcels[index].vertices) == core.polygon_identity(new_parcels[index].vertices)
+            )
+
+        updated.excluded = {index for index in self.excluded & candidates if same_parcel(index)}
+        updated.admin_overrides = {
+            index: name for index, name in self.admin_overrides.items() if index in candidates and same_parcel(index)
+        }
+        unchanged_sites = [core.polygon_identity(site["vertices"]) for site in old_sites] == [
+            core.polygon_identity(site["vertices"]) for site in new_sites
+        ]
+        if unchanged_sites:
+            updated.cuts = {index: cut for index, cut in self.cuts.items() if same_parcel(index)}
+        return updated
+
+    def revised_cuts(self, action, selected):
+        if not self.components:
+            raise ValueError("도면을 먼저 분석해주세요.")
+        sites, parcels, _ = self.components
+        if not isinstance(selected, list) or not selected or any(
+            type(index) is not int or not 0 <= index < len(parcels) for index in selected
+        ):
+            raise ValueError("미리보기에서 자를 필지를 선택해주세요.")
+        if action == "cut":
+            return self.cuts | split_parcels(sites, parcels, set(selected))
+        if action == "uncut":
+            return {index: cut for index, cut in self.cuts.items() if index not in set(selected)}
+        raise ValueError("필지 자르기 작업을 확인해주세요.")
+
+    def cut_preview(self):
+        if not self.cuts:
+            return []
+        min_x, min_y, max_x, max_y = site_extents(self.components[0])
+        span = max(max_x - min_x, max_y - min_y)
+
+        def points(ring):
+            vertices = list(ring.coords)[:-1]
+            step = max(1, math.ceil(len(vertices) / 500))
+            return [[round((x - min_x) / span, 6), round((max_y - y) / span, 6)] for x, y in vertices[::step]]
+
+        return [
+            {
+                "id": index,
+                "insideArea": sum(part.area for part in cut["inside"]),
+                "outsideArea": sum(part.area for part in cut["outside"]),
+                **{
+                    side: [[points(part.exterior), *map(points, part.interiors)] for part in cut[side]]
+                    for side in ("inside", "outside")
+                },
+            }
+            for index, cut in self.cuts.items()
+        ]
 
     def current_entries(self):
         return [
@@ -217,6 +302,7 @@ class DrawingReview:
                 for name in summary["admin_names"]
             ],
             "excluded": sorted(self.excluded),
+            "cuts": self.cut_preview(),
             "analysisError": self.analysis_error,
         }
         if include_drawing:

@@ -145,6 +145,13 @@
                   <label class="field"><span>도면 행정구역</span><select id="adminLayer"></select></label>
                 </details>
                 <button class="button secondary full" id="applyLayers" type="button" disabled>레이어 적용</button>
+                <details class="layer-roles" id="layerRename">
+                  <summary>레이어 이름 변경</summary>
+                  <label class="field"><span>변경할 레이어</span><select id="renameSource"></select></label>
+                  <label class="field"><span>새 이름</span><input id="renameName" type="text" maxlength="255" autocomplete="off"></label>
+                  <button class="button secondary full" id="renameLayer" type="button" disabled>이름 변경</button>
+                </details>
+                <a class="button secondary full edit-download" id="renamedDownload" download hidden>이름 변경 DXF 저장</a>
                 <details class="layer-list" open>
                   <summary id="layerCount">레이어 목록</summary>
                   <ul id="layerRows"></ul>
@@ -161,13 +168,17 @@
               </div>
               <div class="parcel-tools" id="parcelTools" hidden>
                 <label class="check"><input type="checkbox" id="showLabels" checked>지번 문자</label>
-                <label class="sr-only" for="parcelPicker">편입 필지 선택</label>
-                <select id="parcelPicker"><option value="">편입 필지 선택</option></select>
+                <label class="sr-only" for="parcelPicker">도면 필지 선택</label>
+                <select id="parcelPicker"><option value="">도면 필지 선택</option></select>
                 <span class="muted" id="parcelSelection" aria-live="polite"></span>
                 <button class="button secondary" id="excludeParcel" type="button" disabled>편입 제외</button>
                 <button class="button secondary" id="includeParcel" type="button" disabled>편입 복원</button>
+                <button class="button secondary" id="cutParcel" type="button" disabled>구역계로 자르기</button>
+                <button class="button secondary" id="uncutParcel" type="button" disabled>자르기 취소</button>
                 <button class="button secondary" id="clearSelection" type="button" disabled>선택 해제</button>
+                <a class="button primary" id="cutDownload" download hidden>절단 DXF 저장</a>
               </div>
+              <p class="muted cut-area" id="cutArea" hidden></p>
             </div>
           </div>
         </section>

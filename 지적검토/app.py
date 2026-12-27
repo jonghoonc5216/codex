@@ -24,6 +24,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import cadastral_core as core
 from drawing_review import DrawingReview
+from drawing_edits import export_cut_dxf
 import windows_profile
 
 
@@ -31,7 +32,7 @@ WEB = Path(__file__).resolve().parent
 PAGES_ORIGIN = "https://jonghoonc5216.github.io"
 PAGES_URL = PAGES_ORIGIN + "/codex/" + quote("지적검토") + "/"
 APP_ID = "l-jijeok-pc"
-APP_PROTOCOL = 3
+APP_PROTOCOL = 4
 APP_PORT = 8765
 UPLOAD_LIMIT = 64 * 1024 * 1024
 WORK_TTL = 2 * 60 * 60
@@ -60,10 +61,14 @@ class Workspace:
     review: DrawingReview
     updated: float = field(default_factory=time.monotonic)
     files: dict[str, Path] = field(default_factory=dict)
+    edits: dict[str, Path] = field(default_factory=dict)
 
-    @property
-    def dxf(self):
-        return self.directory / "input.dxf"
+    def set_edit(self, kind, path):
+        old = self.edits.pop(kind, None)
+        if path:
+            self.edits[kind] = path
+        if old:
+            shutil.rmtree(old.parent, ignore_errors=True)
 
 
 def desktop_preferences():
@@ -248,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
         if not match:
             raise RequestError("요청한 페이지를 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         workspace = self.workspace(match[1])
-        download = workspace.files.get(match[2])
+        download = workspace.files.get(match[2]) or workspace.edits.get(match[2])
         if not download:
             raise RequestError("다운로드할 파일이 없습니다.", HTTPStatus.NOT_FOUND)
         try:
@@ -269,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/key-preference":
             self.update_key_preference()
             return
-        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(layers|review|codes|generate)", path)
+        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(layers|rename|review|cut|codes|generate)", path)
         if path != "/api/analysis" and not match:
             raise RequestError("요청한 작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         if not self.server.work_lock.acquire(blocking=False):
@@ -283,8 +288,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json()
                 if match[2] == "layers":
                     self.update_layers(match[1], workspace, data)
+                elif match[2] == "rename":
+                    self.rename_layer(match[1], workspace, data)
                 elif match[2] == "review":
                     self.update_review(match[1], workspace, data)
+                elif match[2] == "cut":
+                    self.cut_parcels(match[1], workspace, data)
                 elif match[2] == "codes":
                     self.resolve_codes(workspace, data)
                 else:
@@ -367,7 +376,14 @@ class Handler(BaseHTTPRequestHandler):
     def review_response(self, token, workspace, *, include_drawing=False):
         saved_map = desktop_preferences().get("admin_code_map")
         saved_codes = core.normalize_admin_code_map(saved_map if isinstance(saved_map, dict) else {})
-        self.respond({"token": token, **workspace.review.response(saved_codes, include_drawing)})
+        self.respond({
+            "token": token,
+            **workspace.review.response(saved_codes, include_drawing),
+            "editFiles": {
+                kind: {"name": path.name, "url": f"/api/work/{token}/files/{kind}"}
+                for kind, path in workspace.edits.items()
+            },
+        })
 
     def update_layers(self, token, workspace, data):
         roles = {field: text_field(data, field, 255) for field in workspace.review.roles if field in data}
@@ -375,7 +391,47 @@ class Handler(BaseHTTPRequestHandler):
             workspace.review.analyze(roles)
         except ValueError as error:
             raise RequestError(str(error)) from error
+        if not workspace.review.cuts:
+            workspace.set_edit("cut", None)
         self.review_response(token, workspace, include_drawing=True)
+
+    def rename_layer(self, token, workspace, data):
+        old = text_field(data, "oldName", 255)
+        new = text_field(data, "newName", 255)
+        folder = Path(tempfile.mkdtemp(dir=workspace.directory, prefix="layers-"))
+        path = folder / "레이어명변경.dxf"
+        try:
+            updated = workspace.review.rename_layer(path, old, new)
+        except Exception as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, (ValueError, UnicodeError)):
+                raise RequestError(str(error)) from error
+            raise
+        workspace.review = updated
+        workspace.set_edit("drawing", path)
+        if not updated.cuts:
+            workspace.set_edit("cut", None)
+        self.review_response(token, workspace, include_drawing=True)
+
+    def cut_parcels(self, token, workspace, data):
+        try:
+            revised = workspace.review.revised_cuts(text_field(data, "action", 24), data.get("selected", []))
+        except ValueError as error:
+            raise RequestError(str(error)) from error
+        path = None
+        if revised:
+            folder = Path(tempfile.mkdtemp(dir=workspace.directory, prefix="cuts-"))
+            path = folder / "구역계_절단경계.dxf"
+            try:
+                export_cut_dxf(workspace.review.path, path, revised)
+            except Exception as error:
+                shutil.rmtree(folder, ignore_errors=True)
+                if isinstance(error, (ValueError, UnicodeError)):
+                    raise RequestError(str(error)) from error
+                raise
+        workspace.review.cuts = revised
+        workspace.set_edit("cut", path)
+        self.review_response(token, workspace)
 
     def update_review(self, token, workspace, data):
         action = text_field(data, "action", 24)
@@ -415,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         result_dir = Path(tempfile.mkdtemp(dir=workspace.directory))
         try:
             result = core.save_new_workbook(None, result_dir, name, {
-                "dxf_path": workspace.dxf,
+                "dxf_path": workspace.review.path,
                 "vworld_api_key": key,
                 "vworld_domain": domain,
                 "admin_code_map": {region: code_map[region] for region in regions},

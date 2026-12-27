@@ -89,6 +89,7 @@ h1, h2, h3, p { margin: 0; }
 .parcel-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; margin-top: 8px; }
 .parcel-tools .button, .parcel-tools select { min-height: 32px; padding: 4px 8px; }
 .parcel-tools select { max-width: 155px; }
+.cut-area { margin-top: 6px; }
 .map-placeholder { height: 100%; display: grid; align-content: center; justify-items: center; padding: 12px; text-align: center; gap: 21px; color: #4a6553; font-size: 13px; }
 .map-symbol { display: block; width: 68px; height: 58px; position: relative; transform: rotate(-16deg) skew(-5deg); }
 .map-symbol i { position: absolute; display: block; border: 1px solid #72927a; border-radius: 3px; background: #dbe9d8; }
