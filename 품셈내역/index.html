@@ -7,15 +7,14 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=template1">
-  <script type="module" src="./app.mjs?v=template1"></script>
+  <link rel="stylesheet" href="./style.css?v=standards1">
+  <script type="module" src="./app.mjs?v=standards1"></script>
 </head>
 <body>
 <header class="masthead">
   <div class="frame brand">
     <img src="../assets/saman-symbol.svg" alt="" width="28" height="28">
     <h1>L-품셈내역</h1>
-    <span class="version">조경설계 표준품셈</span>
   </div>
 </header>
 <main class="frame">
@@ -26,6 +25,10 @@
         <aside class="stack">
           <section class="sheet catalog-panel">
             <h2>품셈 원본</h2>
+            <div class="standards" role="group" aria-label="품셈 종류">
+              <button type="button" data-standard="landscape" aria-pressed="true" disabled>조경설계</button>
+              <button type="button" data-standard="national" aria-pressed="false" disabled>국토계획</button>
+            </div>
             <p id="manual-name" class="source-name" aria-live="polite">2024 조경설계 표준품셈</p>
             <p id="manual-meta" class="subtle"></p>
             <div class="source-actions">
@@ -34,11 +37,12 @@
               <a class="button" id="view-manual" href="./standard.pdf" target="_blank" rel="noopener">원본 보기</a>
               <button type="button" id="reset-manual" hidden>공용 원본으로 복원</button>
             </div>
-            <details class="publish">
+            <details class="publish" id="publish-manual">
               <summary>팀 공용 원본 관리</summary>
-              <p class="subtle">업데이트한 PDF를 검증한 뒤 GitHub에서 공용 원본으로 교체합니다. 저장소 쓰기 권한이 필요합니다.</p>
+              <p class="subtle">검증한 조경 원본과 목차 데이터를 함께 교체합니다. 저장소 쓰기 권한이 필요합니다.</p>
               <div class="source-actions">
                 <a class="button" id="download-manual" download="standard.pdf" hidden>검증한 원본 받기</a>
+                <a class="button" id="download-catalog" download="landscape-catalog.json" hidden>목차 데이터 받기</a>
                 <a class="button" href="https://github.com/jonghoonc5216/codex/upload/main/%ED%92%88%EC%85%88%EB%82%B4%EC%97%AD" target="_blank" rel="noopener">GitHub에서 교체</a>
               </div>
             </details>
@@ -46,7 +50,9 @@
           </section>
           <section class="sheet catalog-panel">
             <h2>품셈 목차</h2>
-            <nav id="catalog-list" aria-label="조경설계품셈 목차"></nav>
+            <label id="catalog-search" hidden>국토계획 목차 검색<input id="catalog-query" type="search" placeholder="예: 12-6, 실시계획인가"></label>
+            <nav id="catalog-list" aria-label="품셈 목차"></nav>
+            <p id="catalog-empty" class="subtle" hidden>검색 결과가 없습니다.</p>
           </section>
           <details class="sheet catalog-panel" id="manual-mode">
             <summary>개별 PDF 변환</summary>
@@ -81,12 +87,16 @@
               <a class="button quiet" id="view-pages" target="_blank" rel="noopener" hidden>원본 표 보기</a>
             </div>
             <p class="subtle" id="preview-meta" aria-live="polite">목차 준비 중</p>
-            <div class="table-view" tabindex="0" aria-label="선택 항목 기준인원수">
+            <div class="table-view" id="basis-table" tabindex="0" aria-label="선택 항목 기준인원수">
               <table>
-                <thead><tr><th scope="col">기본업무</th><th scope="col">단위</th><th scope="col">기술사</th><th scope="col">특급</th><th scope="col">고급</th><th scope="col">중급</th><th scope="col">초급</th><th scope="col">환산계수</th></tr></thead>
+                <thead><tr><th scope="col">기본업무</th><th scope="col">단위</th><th scope="col">기술사</th><th scope="col">특급</th><th scope="col">고급</th><th scope="col">중급</th><th scope="col">초급</th><th scope="col">환산계수</th><th scope="col" id="adjustment-heading" hidden>보정계수</th></tr></thead>
                 <tbody id="preview-rows"></tbody>
               </table>
             </div>
+            <details class="publish" id="basis-notes" hidden>
+              <summary>기준인원수 주석</summary>
+              <ul id="basis-note-list"></ul>
+            </details>
           </section>
           <div class="settings">
         <div class="sheet">
@@ -103,7 +113,7 @@
           </section>
           <section>
             <h2>작업량 보정</h2>
-            <div class="fields factor">
+            <fieldset id="landscape-factors" class="fields factor">
               <label class="accent">대상면적 (㎡)<input name="area" value="10,000" inputmode="decimal" required></label>
               <label class="accent">기준면적 (㎡)<input name="base_area" value="100,000" inputmode="decimal" required></label>
               <label>승수<input name="exponent" type="number" value="0.6" step="any" required></label>
@@ -112,7 +122,13 @@
               <label>환산계수2<input name="conversion_factor2" type="number" value="1" min="0" step="any" required></label>
               <label>적용비율 (%)<input name="ratio" type="number" value="100" min="0" step="any" required></label>
               <label>적용 보정계수<output id="applied-factor">0.25</output></label>
-            </div>
+            </fieldset>
+            <fieldset id="national-factors" hidden disabled>
+              <div id="coefficient-links" class="source-actions"></div>
+              <p id="coefficient-help" class="subtle"></p>
+              <div id="coefficient-inputs" class="fields factor"></div>
+              <label id="alternate-grade" class="check" hidden><input id="use-alternate" type="checkbox"> 원본의 괄호 안 기술사 기준 적용</label>
+            </fieldset>
           </section>
           <section>
             <h2>실시설계</h2>

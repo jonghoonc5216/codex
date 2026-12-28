@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Iterable
 
 import openpyxl
-import pdfplumber
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Alignment, Border, Color, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
@@ -65,7 +64,7 @@ def clear_personal_workbook_properties(workbook: openpyxl.Workbook) -> None:
 class WorkSubItem:
     label: str
     unit: str
-    values: list[float]
+    values: list[float | None]
     factor_symbol: str
     display_only: bool = False
 
@@ -74,7 +73,7 @@ class WorkSubItem:
 class WorkItem:
     label: str
     unit: str
-    values: list[float]
+    values: list[float | None]
     factor_symbol: str
     sub_items: list[WorkSubItem] = field(default_factory=list)
     display_only: bool = False
@@ -91,6 +90,8 @@ class ExtractResult:
     warnings: list[str]
     raw_sheet_refs: dict[str, list[str]] = field(default_factory=dict)
     amount_entries: list[dict[str, object]] = field(default_factory=list)
+    coefficients: dict[str, float] = field(default_factory=dict)
+    coefficient_pages: list[int] = field(default_factory=list)
 
 
 def normalize_text(value: object) -> str:
@@ -276,6 +277,8 @@ def parse_work_items(table: list[list[object]]) -> list[WorkItem]:
 
 
 def extract_pdf(pdf_path: Path, pages: list[int] | None = None) -> ExtractResult:
+    import pdfplumber
+
     raw_tables: list[list[list[str]]] = []
     header_lines: list[str] = []
     note_lines: list[str] = []
@@ -1071,6 +1074,8 @@ def fill_workload_sheet(
     factor_override: float | None = None,
     factor_formula_override: str | None = None,
     ratio: float = 1.0,
+    coefficient_refs: dict[str, str] | None = None,
+    coefficient_overrides: dict[int, str] | None = None,
 ) -> int:
     prepare_workload_template_sheet(sheet)
     data_start, data_end, summary_row = find_workload_block(sheet)
@@ -1098,6 +1103,7 @@ def fill_workload_sheet(
     raw_columns = ["C", "D", "E", "F", "G"]
 
     result.amount_entries = []
+    coefficient_rows = []
     row = data_start
     for item in result.items:
         item_entry: dict[str, object] = {
@@ -1117,9 +1123,12 @@ def fill_workload_sheet(
         else:
             for column_offset, value in enumerate(item.values, start=3):
                 sheet.cell(row=row, column=column_offset).value = value
-            for target_column, source_column in zip(adjusted_columns, raw_columns, strict=True):
-                sheet[f"{target_column}{row}"] = f"=ROUND({source_column}{row}*O{row},2)"
-            sheet[f"O{row}"] = factor_formula(item.factor_symbol)
+            for target_column, source_column, value in zip(adjusted_columns, raw_columns, item.values, strict=True):
+                sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},2)"
+            if coefficient_refs is None:
+                sheet[f"O{row}"] = factor_formula(item.factor_symbol)
+            else:
+                coefficient_rows.append((row, item))
         row += 1
 
         for child in item.sub_items:
@@ -1142,9 +1151,12 @@ def fill_workload_sheet(
             else:
                 for column_offset, value in enumerate(child.values, start=3):
                     sheet.cell(row=row, column=column_offset).value = value
-                for target_column, source_column in zip(adjusted_columns, raw_columns, strict=True):
-                    sheet[f"{target_column}{row}"] = f"=ROUND({source_column}{row}*O{row},2)"
-                sheet[f"O{row}"] = factor_formula(child.factor_symbol)
+                for target_column, source_column, value in zip(adjusted_columns, raw_columns, child.values, strict=True):
+                    sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},2)"
+                if coefficient_refs is None:
+                    sheet[f"O{row}"] = factor_formula(child.factor_symbol)
+                else:
+                    coefficient_rows.append((row, child))
             row += 1
 
     for row in range(data_start + display_row_count, data_end + 1):
@@ -1155,19 +1167,32 @@ def fill_workload_sheet(
     for column in ["C", "D", "E", "F", "G", "I", "J", "K", "L", "M"]:
         sheet[f"{column}{summary_row}"] = f"=SUM({column}{data_start}:{column}{last_data_row})"
 
+    if coefficient_refs is not None:
+        for row in range(summary_row + 1, sheet.max_row + 1):
+            sheet.cell(row, column=2).value = None
     apply_pdf_context_links(sheet, result, data_start, summary_row)
     delete_workload_first_column(sheet)
-    write_workload_factor_inputs(
-        sheet,
-        area=area,
-        area_text=area_text,
-        base_area=base_area,
-        base_area_text=base_area_text,
-        exponent=exponent,
-        conversion_factor1=conversion_factor1,
-        conversion_factor2=conversion_factor2,
-        ratio=ratio,
-    )
+    if coefficient_refs is None:
+        write_workload_factor_inputs(
+            sheet,
+            area=area,
+            area_text=area_text,
+            base_area=base_area,
+            base_area_text=base_area_text,
+            exponent=exponent,
+            conversion_factor1=conversion_factor1,
+            conversion_factor2=conversion_factor2,
+            ratio=ratio,
+        )
+    else:
+        for row in (2, 3):
+            for cell in sheet[row][:16]:
+                cell.value = None
+        sheet["A2"] = "환산·보정계수는 국토 적용계수 시트에서 확인할 수 있습니다."
+        for row, item in coefficient_rows:
+            factor = "*".join(coefficient_refs[key] for key in item.factor_symbol.split())
+            override = coefficient_overrides[id(item)]
+            sheet[f"N{row}"] = f'=IF({override}="",{factor},{override})'
     style_workload_sheet(sheet, data_start, summary_row, inserted_header_rows)
     return summary_row
 
@@ -1850,6 +1875,51 @@ def add_cover_summary_sheets(
     )
 
 
+def add_coefficient_sheet(workbook, result):
+    title = unique_sheet_name(workbook, "국토 적용계수")
+    sheet = workbook.create_sheet(title)
+    sheet.append(["기호", "적용값", "구분"])
+    refs = {}
+    for symbol, value in result.coefficients.items():
+        sheet.append([symbol, value, "환산계수" if symbol in "①②③④⑤⑥⑦⑧" else "보정계수"])
+        refs[symbol] = f"{quote_sheet_ref(title)}$B${sheet.max_row}"
+    sheet.append([])
+    sheet.append(["원본", "2026.01 국토계획 표준품셈"])
+    sheet.append(["기준인원수", result.header_lines[0]])
+    if result.coefficient_pages:
+        sheet.append(["계수 기준", "PDF " + ", ".join(map(str, result.coefficient_pages)) + "쪽"])
+    for note in result.note_lines:
+        sheet.append(["원본 주석", note])
+    for column, width in (("A", 16), ("B", 76), ("C", 16)):
+        sheet.column_dimensions[column].width = width
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    for row in sheet.iter_rows(min_row=2, min_col=2, max_col=2):
+        row[0].alignment = Alignment(vertical="top", wrap_text=True)
+        if row[0].data_type == "s":
+            sheet.row_dimensions[row[0].row].height = 34
+    sheet["E1"] = "기본업무"
+    sheet["F1"] = "원본 기준 단위"
+    sheet["G1"] = "계수 기호"
+    sheet["H1"] = "개별 적용값"
+    sheet["I1"] = "업무별 계수가 다른 경우 H열에 적용할 최종 곱을 입력합니다."
+    overrides = {}
+    row = 2
+    for parent in result.items:
+        for item in (parent.sub_items or [parent]):
+            if item.display_only:
+                continue
+            sheet.cell(row, 5, item.label)
+            sheet.cell(row, 6, item.unit)
+            sheet.cell(row, 7, item.factor_symbol)
+            overrides[id(item)] = f"{quote_sheet_ref(title)}$H${row}"
+            row += 1
+    for column, width in (("E", 46), ("F", 18), ("G", 16), ("H", 16), ("I", 52)):
+        sheet.column_dimensions[column].width = width
+    sheet.freeze_panes = "A2"
+    return refs, overrides
+
+
 def build_workbook(
     template_path: Path,
     pdf_paths: Iterable[Path],
@@ -1878,6 +1948,7 @@ def build_workbook(
     progress_file: Path | None = None,
     progress=None,
     source_pages: dict[str, list[int]] | None = None,
+    source_results: dict[str, ExtractResult] | None = None,
 ) -> list[ExtractResult]:
     def report(percent, message):
         if progress is not None:
@@ -1892,7 +1963,7 @@ def build_workbook(
     if not template_path.exists():
         raise FileNotFoundError(f"템플릿 엑셀 파일이 없습니다: {template_path}")
     for pdf_path in pdf_paths:
-        if not pdf_path.exists():
+        if not pdf_path.exists() and (not source_results or pdf_path.name not in source_results):
             raise FileNotFoundError(f"PDF 파일이 없습니다: {pdf_path}")
 
     workbook = openpyxl.load_workbook(template_path)
@@ -1911,12 +1982,14 @@ def build_workbook(
     summary_sources: list[dict[str, str]] = []
     pdf_count = len(pdf_paths)
     for pdf_index, pdf_path in enumerate(pdf_paths):
+        result = source_results.get(pdf_path.name) if source_results else None
         report(
             8 + round((pdf_index / pdf_count) * 62),
-            f"PDF 분석 중 ({pdf_index + 1}/{pdf_count}): {pdf_path.name}",
+            f"{'기준인원수 반영 중' if result else 'PDF 분석 중'} ({pdf_index + 1}/{pdf_count}): {pdf_path.name}",
         )
-        pages = source_pages.get(pdf_path.name) if source_pages else None
-        result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)
+        if result is None:
+            pages = source_pages.get(pdf_path.name) if source_pages else None
+            result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)
         results.append(result)
         display_title = strip_leading_pdf_number(pdf_path.stem)
         base = sanitize_sheet_base(display_title)
@@ -1937,6 +2010,7 @@ def build_workbook(
         )
         workload_sheet = workbook.copy_worksheet(workload_template)
         workload_sheet.title = workload_name
+        coefficient_refs, coefficient_overrides = add_coefficient_sheet(workbook, result) if result.coefficients else (None, None)
 
         summary_row = fill_workload_sheet(
             workload_sheet,
@@ -1952,6 +2026,8 @@ def build_workbook(
             factor_override=factor_override,
             factor_formula_override=factor_formula_override,
             ratio=ratio,
+            coefficient_refs=coefficient_refs,
+            coefficient_overrides=coefficient_overrides,
         )
         update_amount_sheet(
             amount_sheet,

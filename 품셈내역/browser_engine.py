@@ -1,13 +1,11 @@
 import hashlib
 import json
+import math
+import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
-
-import converter
-from catalog import build_catalog
-
 
 TEMPLATE_HASHES = {
     "cover_summary_template.xlsx": "6b0a27caa6c8f04f2c420d38c76e5c6c6c49574e1ccf4a750e597f5e27cc860b",
@@ -36,6 +34,8 @@ def unpack_templates(source, folder):
 
 def inspect_catalog(progress):
     try:
+        from catalog import build_catalog
+
         return json.dumps(build_catalog("/manual.pdf", progress), ensure_ascii=False)
     except Exception as exc:
         return json.dumps({"error": str(exc)[:500] or "품셈 원본을 분석하지 못했습니다."}, ensure_ascii=False)
@@ -50,7 +50,59 @@ def inspect_templates():
     return "{}"
 
 
+def prepared_result(path, section):
+    from converter import ExtractResult, WorkItem, WorkSubItem
+
+    if section.get("kind") != "national":
+        source = section["source"]
+        items = []
+        for data in source["items"]:
+            data = dict(data, sub_items=[WorkSubItem(**item) for item in data["sub_items"]])
+            items.append(WorkItem(**data))
+        return ExtractResult(path, len(section["pages"]), [], source["headers"], source["notes"], items, source["warnings"])
+
+    if section.get("reviewOnly"):
+        raise ValueError(section["reviewOnly"])
+    coefficients = section["coefficients"]
+    if not coefficients or any(
+        len(symbol) != 1 or symbol not in "①②③④⑤⑥⑦⑧㉮㉯㉰㉱" or
+        not math.isfinite(value) or value < 0 for symbol, value in coefficients.items()
+    ):
+        raise ValueError("국토계획 환산·보정계수의 적용값을 확인해 주세요.")
+    items = []
+    group = None
+    for row in section["rows"]:
+        label = row["label"]
+        values = row["values"]
+        if not values and re.match(r"^\d+(?:\.|\))\s", label):
+            group = WorkItem(label, "", [], "", display_only=True)
+            items.append(group)
+            continue
+        symbols = " ".join(s for s in row.get("factor", "") if s in "①②③④⑤⑥⑦⑧")
+        symbols = " ".join([symbols, *row.get("adjustments", [])]).strip()
+        if values and (not symbols or any(symbol not in coefficients for symbol in symbols.split())):
+            raise ValueError(f"{label}: 적용할 환산·보정계수를 확인해 주세요.")
+        if values and (grade := row.get("alternative")) is not None and section.get("useAlternative"):
+            values = values.copy()
+            values[0], values[grade] = values[grade], None
+        values = values or row.get("referenceValues", [])
+        calculated = bool(symbols and values)
+        if group is not None:
+            group.sub_items.append(WorkSubItem(label, row["unit"], values, symbols, not calculated))
+        else:
+            items.append(WorkItem(label, row["unit"], values, symbols, display_only=not calculated))
+    notes = list(section["notes"])
+    if section.get("useAlternative"):
+        notes.insert(0, "원본의 괄호 안 기술사 기준을 대체 적용했습니다.")
+    return ExtractResult(
+        path, len(section["pages"]), [], [", ".join(map(str, section["pages"])) + "쪽"],
+        notes, items, [], coefficients=coefficients, coefficient_pages=section["factorPages"],
+    )
+
+
 def convert(payload, progress):
+    import converter
+
     request = json.loads(payload)
     options = request["options"]
     filename = options.pop("output")
@@ -67,14 +119,20 @@ def convert(payload, progress):
             paths = []
             sections = request.get("sections", [])
             source_pages = {}
+            source_results = {}
             for index, section in enumerate(sections):
-                name = section["title"] + " (조경설계품셈).pdf"
+                national = section.get("kind") == "national"
+                suffix = "국토계획품셈" if national else "조경설계품셈"
+                name = re.sub(r"[/\\]", " ", section["title"]) + f" ({suffix}).pdf"
                 subfolder = folder / f"section-{index}"
-                subfolder.mkdir()
                 path = subfolder / name
-                shutil.copyfile("/manual.pdf", path)
                 paths.append(path)
-                source_pages[name] = section["pages"]
+                if national or section.get("source"):
+                    source_results[name] = prepared_result(path, section)
+                else:
+                    subfolder.mkdir()
+                    shutil.copyfile("/manual.pdf", path)
+                    source_pages[name] = section["pages"]
             for index, name in enumerate(names):
                 if name in ("", ".", "..") or "/" in name or "\\" in name or not name.lower().endswith(".pdf"):
                     raise ValueError("PDF 파일명을 확인해 주세요.")
@@ -91,7 +149,7 @@ def convert(payload, progress):
                 options["optional_sheet_template"] = converter.OPTION_BASIC_INTERPOLATION
             results = converter.build_workbook(
                 template_path=folder / "template.xlsx", pdf_paths=paths, output_path=output,
-                progress=progress, source_pages=source_pages, **options,
+                progress=progress, source_pages=source_pages, source_results=source_results, **options,
             )
             shutil.move(output, "/result.xlsx")
         return json.dumps({

@@ -1,32 +1,43 @@
 const runtime = 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/';
-let engine;
+let engine, spreadsheet, pdfReader;
 
 async function init() {
   importScripts(runtime + 'pyodide.js');
   const python = await loadPyodide({ indexURL: runtime });
-  await python.loadPackage(['micropip', 'cryptography', 'charset-normalizer']);
-  await python.runPythonAsync(`
-import micropip
-await micropip.install(["pdfminer.six==20260107", "pdfplumber==0.11.10",
-                       "openpyxl==3.1.5", "et_xmlfile==2.0.0"], deps=False)
-`);
-  for (const name of ['converter.py', 'browser_engine.py', 'catalog.py']) {
+  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py'].map(async name => {
     const url = new URL(name, self.location.href);
     url.search = self.location.search;
     const response = await fetch(url);
     if (!response.ok) throw new Error('변환 코드 파일을 불러오지 못했습니다.');
     python.FS.writeFile('/' + name, new Uint8Array(await response.arrayBuffer()));
-  }
+  }));
   python.runPython('import sys; sys.path.insert(0, "/"); import browser_engine');
   return python;
+}
+
+async function install(python, packages, dependencies = []) {
+  await python.loadPackage(['micropip', ...dependencies]);
+  await python.runPythonAsync(`import micropip
+await micropip.install(${JSON.stringify(packages)}, deps=False)`);
 }
 
 self.onmessage = async ({data}) => {
   let python;
   try {
-    self.postMessage({kind:'progress', percent:0, message:'변환 엔진 준비 중'});
+    if (!engine) self.postMessage({kind:'progress', percent:0, message:'변환 엔진 준비 중'});
     engine ??= init().catch(error => { engine = undefined; throw error; });
     python = await engine;
+    if (data.kind !== 'template') {
+      spreadsheet ??= install(python, ['openpyxl==3.1.5', 'et_xmlfile==2.0.0'])
+        .catch(error => { spreadsheet = undefined; throw error; });
+      await spreadsheet;
+    }
+    if (data.kind === 'catalog' || data.manual || data.files?.length) {
+      if (!pdfReader) self.postMessage({kind:'progress', percent:0, message:'PDF 분석 도구 준비 중'});
+      pdfReader ??= install(python, ['pdfminer.six==20260107', 'pdfplumber==0.11.10'], ['cryptography', 'charset-normalizer'])
+        .catch(error => { pdfReader = undefined; throw error; });
+      await pdfReader;
+    }
   } catch (error) {
     console.error(error);
     self.postMessage({kind:'error', message:'변환 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.'});

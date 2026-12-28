@@ -1,4 +1,7 @@
+import hashlib
 import re
+from dataclasses import asdict
+from pathlib import Path
 
 import pdfplumber
 
@@ -80,5 +83,8 @@ def build_catalog(path, progress=lambda *_: None):
              "group": bool(getattr(item, "sub_items", None)), "factor": item.factor_symbol}
             for parent in result.items for item in [parent, *parent.sub_items]
         ]
-        entries.append({"chapter": chapter, "title": title, "toc": toc_page, "pages": physical, "rows": rows})
-    return {"published": published, "pageCount": page_count, "entries": entries}
+        source = {"items": [asdict(item) for item in result.items], "warnings": result.warnings,
+                  "headers": result.header_lines, "notes": result.note_lines}
+        entries.append({"chapter": chapter, "title": title, "toc": toc_page, "pages": physical, "rows": rows, "source": source})
+    return {"published": published, "pageCount": page_count, "entries": entries,
+            "pdfHash": hashlib.sha256(Path(path).read_bytes()).hexdigest()}
