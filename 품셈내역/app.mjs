@@ -12,7 +12,7 @@ const rates = {
 const labels = ['기술사','특급기술자','고급기술자','중급기술자','초급기술자','고급숙련','중급숙련','초급숙련'];
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
-let files = [], template, worker, timer, resultURL, busy = false;
+let template, worker, timer, resultURL, busy = false;
 let initializing = true;
 let manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
 let discipline = 'landscape', catalogPending = false, landscapeRevision, downloadCatalogURL;
@@ -110,7 +110,6 @@ function showCatalog() {
 
 function selectPreview(entry) {
   selected = entry;
-  el('manual-mode').open = false;
   const key = entryKey(discipline, entry);
   for (const row of el('catalog-list').querySelectorAll('.catalog-option')) {
     row.querySelector('button').setAttribute('aria-pressed', String(row.dataset.catalogKey === key));
@@ -180,7 +179,6 @@ function setManual(key, result, file) {
   el('catalog-list').classList.toggle('national',national);
   if (changed) {
     el('catalog-query').value = '';
-    el('manual-mode').open = false;
   }
   el('view-manual').href = manualURL;
   el('reset-manual').hidden = !local;
@@ -353,18 +351,20 @@ function updateFactors() {
 }
 
 function nationalSelection() {
-  return discipline === 'national' && !el('manual-mode').open ? selected : null;
+  return discipline === 'national' ? selected : null;
 }
 
 function updateFactorMode() {
   const national = Boolean(nationalSelection());
   const includesLandscape = included.some(item => item.kind === 'landscape');
-  const landscape = includesLandscape || (!national && (!included.length || el('manual-mode').open));
+  const landscape = includesLandscape || (!national && !included.length);
   el('workload-factors').hidden = !landscape && !national;
+  el('coefficient-reference').hidden = !landscape && !national;
+  el('landscape-formula').hidden = !landscape;
+  el('national-reference').hidden = !national;
   el('landscape-factors').hidden = el('landscape-factors').disabled = !landscape;
   el('landscape-factor-title').hidden = !national;
   el('national-factors').hidden = el('national-factors').disabled = !national;
-  el('catalog-order').hidden = el('manual-mode').open;
   updateAvailability();
 }
 
@@ -425,7 +425,6 @@ function nationalSection(item) {
   return {...item.entry, kind:'national', coefficients, useAlternative:Boolean(settings?.useAlternative)};
 }
 
-el('manual-mode').addEventListener('toggle',updateFactorMode);
 function applyGrouping(field) {
   const left = field.value.slice(0, field.selectionStart);
   const meaningful = left.replaceAll(',', '').length;
@@ -450,6 +449,7 @@ for (const name of ['exponent','conversion_factor1','conversion_factor2','ratio'
 input('optional').addEventListener('change', () => { el('construction').hidden = !input('optional').value; });
 
 function rateInputs() {
+  el('show-rates').textContent = '노임단가 ' + input('labor_year').value + '년 기준';
   el('rates').replaceChildren(...labels.map((name, i) => {
     const label = document.createElement('label');
     label.textContent = name;
@@ -467,18 +467,32 @@ for (const year of Object.keys(rates).reverse()) el('labor-year').add(new Option
 el('labor-year').addEventListener('change', rateInputs);
 rateInputs();
 
+function showRateEditor(open) {
+  el('rate-editor').hidden = !open;
+  el('show-rates').setAttribute('aria-expanded', String(open));
+}
+
+el('show-rates').onclick = () => showRateEditor(el('rate-editor').hidden);
+el('edit-rates').onclick = () => {
+  showRateEditor(true);
+  input('rate0').focus();
+};
+form.addEventListener('invalid', event => {
+  if (el('rates').contains(event.target)) showRateEditor(true);
+}, true);
+
 const icons = {
   up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   remove: '<path d="m18 6-12 12M6 6l12 12"/>',
 };
-function orderTools(name, index, length, removeTitle, change) {
+function orderTools(name, index, length, change) {
   const controls = document.createElement('div');
-  controls.className = 'file-tools';
+  controls.className = 'order-tools';
   for (const [kind, title, offset, disabled] of [
     ['up', '위로 이동', -1, index === 0],
     ['down', '아래로 이동', 1, index === length - 1],
-    ['remove', removeTitle, 0, false],
+    ['remove', '목록에서 제외', 0, false],
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -506,7 +520,7 @@ function renderIncluded() {
     name.className = 'included-name quiet';
     name.textContent = item.entry.title;
     name.onclick = () => previewIncluded(item);
-    const controls = orderTools(item.entry.title, i, included.length, '목록에서 제외', offset => {
+    const controls = orderTools(item.entry.title, i, included.length, offset => {
       if (offset) [included[i], included[i + offset]] = [included[i + offset], included[i]];
       else included.splice(i, 1);
       renderIncluded();
@@ -529,52 +543,6 @@ el('clear-included').onclick = () => {
   el('catalog-heading').focus();
 };
 
-function renderFiles() {
-  el('file-count').textContent = files.length;
-  el('clear-files').disabled = !files.length;
-  el('files').replaceChildren(...files.map((file,i) => {
-    const row = document.createElement('li');
-    const index = document.createElement('span');
-    index.textContent = String(i + 1).padStart(2, '0');
-    const name = document.createElement('span');
-    name.className = 'file-name';
-    name.textContent = name.title = file.name;
-    const controls = orderTools(file.name, i, files.length, 'PDF 제거', offset => {
-      if (offset) [files[i], files[i + offset]] = [files[i + offset], files[i]];
-      else files.splice(i,1);
-      renderFiles();
-      const next = el('files').children[Math.min(i + offset, files.length - 1)];
-      (next?.querySelector('button:not(:disabled)') ?? el('add-files')).focus();
-    });
-    row.append(index,name,controls);
-    return row;
-  }));
-}
-function addFiles(selected) {
-  if (busy) return;
-  const rejected = [];
-  for (const file of selected) {
-    if (!/\.pdf$/i.test(file.name) || !file.size || files.length >= 20 ||
-        files.reduce((sum, current) => sum + current.size, file.size) > maxPdf) {
-      rejected.push(file.name);
-    } else if (!files.some(current => current.name === file.name && current.size === file.size && current.lastModified === file.lastModified)) {
-      files.push(file);
-    }
-  }
-  showError(rejected.length ? '등록하지 못한 파일: ' + rejected.join(', ') + '\nPDF만 등록할 수 있습니다. 최대 20개, 합계 50MB까지 가능합니다.' : '');
-  status(files.length ? '변환 준비됨' : '대기 중', 0);
-  renderFiles();
-}
-el('add-files').onclick = () => el('pdf-input').click();
-el('pdf-input').onchange = event => { addFiles(event.target.files); event.target.value = ''; };
-el('clear-files').onclick = () => { files = []; showError(); renderFiles(); status('대기 중', 0); };
-for (const type of ['dragover','dragleave','drop']) {
-  el('drop').addEventListener(type, event => {
-    event.preventDefault();
-    el('drop').classList.toggle('active', type === 'dragover' && !busy);
-    if (type === 'drop') addFiles(event.dataTransfer.files);
-  });
-}
 function isTemplate(file) {
   return file instanceof File && /\.zip$/i.test(file.name) && file.size > 0 && file.size <= 2_000_000;
 }
@@ -704,13 +672,11 @@ form.onsubmit = async ev => {
   if (busy || initializing || catalogPending) return;
   showError();
   try {
-    const useFiles = el('manual-mode').open;
-    if (useFiles && !files.length) throw new Error('변환할 PDF를 추가해 주세요.');
-    if (!useFiles && !included.length) {
+    if (!included.length) {
       el('catalog-heading').focus();
       throw new Error('품셈 목차에서 엑셀에 포함할 항목을 체크해 주세요.');
     }
-    const sections = useFiles ? [] : included.map(item => item.kind === 'national'
+    const sections = included.map(item => item.kind === 'national'
       ? nationalSection(item)
       : {title:item.entry.title, pages:item.entry.pages, source:item.entry.source});
     const nationalOnly = sections.length > 0 && sections.every(section => section.kind === 'national');
@@ -746,7 +712,7 @@ form.onsubmit = async ev => {
       el('complete').showModal();
     };
     const source = sections.some(section => section.kind !== 'national' && !section.source) ? landscapeRevision?.file : null;
-    worker.postMessage({files:useFiles ? files : [], template, options:settings, sections, manual:source});
+    worker.postMessage({files:[], template, options:settings, sections, manual:source});
   } catch (error) {
     running(false); status('입력 확인 필요',0);
     if (error.item) {
