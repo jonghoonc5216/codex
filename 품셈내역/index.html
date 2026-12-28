@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=ordered1">
-  <script type="module" src="./app.mjs?v=ordered1"></script>
+  <link rel="stylesheet" href="./style.css?v=builtin1">
+  <script type="module" src="./app.mjs?v=builtin1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -76,16 +76,19 @@
           </details>
           <section class="sheet catalog-panel">
             <h2>엑셀 내보내기</h2>
-            <div class="template">
-              <input id="template-input" type="file" accept=".zip,application/zip" hidden>
-              <button type="button" id="choose-template" disabled>양식 ZIP 선택</button>
-              <div aria-live="polite">
-                <span id="template-name">회사 양식 ZIP 필요</span>
-                <p id="template-storage" class="subtle" hidden></p>
-              </div>
+            <div aria-live="polite">
+              <p id="template-name" class="source-name">v1.3.0 회사 양식 내장</p>
+              <p id="template-storage" class="subtle" hidden></p>
             </div>
-            <p id="template-help" class="subtle">기존 v1.3.0 회사 양식 ZIP을 선택하면 갑지·총괄·금액·작업량 시트가 포함됩니다.</p>
-            <p id="template-error" role="alert" hidden></p>
+            <details class="publish" id="template-settings">
+              <summary>다른 양식 사용</summary>
+              <div class="source-actions">
+                <input id="template-input" type="file" accept=".zip,application/zip" hidden>
+                <button type="button" id="choose-template" disabled>양식 ZIP 선택</button>
+                <button type="button" id="reset-template" hidden>내장 양식으로 복원</button>
+              </div>
+              <p id="template-error" role="alert" hidden></p>
+            </details>
             <label>저장명칭<input name="output" value="(주)삼안 국토개발본부 용역내역서" maxlength="120" required></label>
           </section>
         </aside>

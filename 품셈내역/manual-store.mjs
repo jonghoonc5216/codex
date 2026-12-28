@@ -23,3 +23,4 @@ export const saveManual = value => access('readwrite', store => store.put(value,
 export const deleteManual = () => access('readwrite', store => store.delete('revision'));
 export const loadTemplate = () => access('readonly', store => store.get('template'));
 export const saveTemplate = file => access('readwrite', store => store.put(file, 'template'));
+export const deleteTemplate = () => access('readwrite', store => store.delete('template'));

@@ -13,10 +13,13 @@ TEMPLATE_HASHES = {
     "optional_sheet_templates.xlsx": "0963c00e82617f1f222d7a21012dc7a0e6f8a2ffed285b2d9b7e7dfeeb1426c6",
     "template.xlsx": "7b975d997feaf7c5e86c3b3c8f5faecc4f5ca813cd8005b30304e4a70e660af6",
 }
+BUILT_IN_TEMPLATE_HASH = "7d8ffaed0dbd4fbde889bae57d843aca3d6853b7cf189ff3505617e283df186b"
 
 
-def unpack_templates(source, folder):
+def unpack_templates(source, folder, *, built_in=False):
     try:
+        if built_in and hashlib.sha256(Path(source).read_bytes()).hexdigest() != BUILT_IN_TEMPLATE_HASH:
+            raise ValueError
         with ZipFile(source) as archive:
             entries = archive.infolist()
             if len(entries) != len(TEMPLATE_HASHES) or {f.filename for f in entries} != TEMPLATE_HASHES.keys():
@@ -25,10 +28,12 @@ def unpack_templates(source, folder):
                 if entry.file_size > 2_000_000:
                     raise ValueError
                 data = archive.read(entry)
-                if hashlib.sha256(data).hexdigest() != TEMPLATE_HASHES[entry.filename]:
+                if not built_in and hashlib.sha256(data).hexdigest() != TEMPLATE_HASHES[entry.filename]:
                     raise ValueError
                 (folder / entry.filename).write_bytes(data)
     except (ValueError, BadZipFile, OSError, RuntimeError) as exc:
+        if built_in:
+            raise ValueError("내장 엑셀 양식을 확인하지 못했습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.") from exc
         raise ValueError("공식 v1.3.0 웹용 양식 ZIP을 선택해 주세요. 압축을 풀거나 내용물을 수정하면 사용할 수 없습니다.") from exc
 
 
@@ -111,7 +116,7 @@ def convert(payload, progress):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
             progress(4, "엑셀 양식 확인 중")
-            unpack_templates("/templates.zip", folder)
+            unpack_templates("/templates.zip", folder, built_in=request.get("built_in_template", False))
             converter.COVER_SUMMARY_TEMPLATE = folder / "cover_summary_template.xlsx"
             converter.OPTIONAL_SHEET_TEMPLATE = folder / "optional_sheet_templates.xlsx"
             converter.FINAL_SHEET_TEMPLATE = folder / "final_sheet_template.xlsx"

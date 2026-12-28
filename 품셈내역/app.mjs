@@ -1,4 +1,4 @@
-import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate } from './manual-store.mjs?v=template1';
+import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=builtin1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -33,7 +33,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=ordered1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=builtin1', import.meta.url));
   return worker;
 }
 
@@ -581,13 +581,13 @@ function isTemplate(file) {
 
 function setTemplate(file, saved) {
   template = file;
-  el('choose-template').textContent = '양식 ZIP 변경';
-  el('template-name').textContent = file.name;
-  el('template-storage').textContent = saved
+  el('choose-template').textContent = file ? '양식 ZIP 변경' : '양식 ZIP 선택';
+  el('reset-template').hidden = !file;
+  el('template-name').textContent = file?.name ?? 'v1.3.0 회사 양식 내장';
+  el('template-storage').textContent = !file ? '' : saved
     ? '이 브라우저에 저장됨'
     : '양식을 저장하지 못했습니다. 현재 탭에서 사용할 수 있습니다.';
-  el('template-storage').hidden = false;
-  el('template-help').hidden = true;
+  el('template-storage').hidden = !file;
 }
 
 function templateError(message = '') {
@@ -625,12 +625,27 @@ el('template-input').onchange = async ({target}) => {
   } catch (error) {
     if (job !== inspectionJob) return;
     templateError(error.message);
-    status(template ? '변환 준비됨' : '양식 선택 필요', 0);
+    status('변환 준비됨', 0);
   } finally {
     if (job === inspectionJob) {
       cancelInspection = undefined;
       running(false);
     }
+  }
+};
+el('reset-template').onclick = async () => {
+  running(true, false);
+  try {
+    await deleteTemplate();
+    setTemplate();
+    templateError();
+    el('template-settings').open = false;
+    el('template-settings').querySelector('summary').focus();
+    status('변환 준비됨', 0);
+  } catch {
+    templateError('저장된 양식을 해제하지 못했습니다. 다시 시도해 주세요.');
+  } finally {
+    running(false);
   }
 };
 
@@ -694,10 +709,6 @@ form.onsubmit = async ev => {
     if (!useFiles && !included.length) {
       el('catalog-heading').focus();
       throw new Error('품셈 목차에서 엑셀에 포함할 항목을 체크해 주세요.');
-    }
-    if (!template) {
-      el('choose-template').focus();
-      throw new Error('엑셀 내보내기에서 기존 회사 양식 ZIP을 선택해 주세요.');
     }
     const sections = useFiles ? [] : included.map(item => item.kind === 'national'
       ? nationalSection(item)

@@ -1,5 +1,5 @@
 const runtime = 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/';
-let engine, spreadsheet, pdfReader;
+let engine, spreadsheet, pdfReader, builtInTemplate;
 
 async function init() {
   importScripts(runtime + 'pyodide.js');
@@ -19,6 +19,14 @@ async function install(python, packages, dependencies = []) {
   await python.loadPackage(['micropip', ...dependencies]);
   await python.runPythonAsync(`import micropip
 await micropip.install(${JSON.stringify(packages)}, deps=False)`);
+}
+
+async function loadBuiltInTemplate() {
+  const url = new URL('./workbook-templates.zip', self.location.href);
+  url.search = self.location.search;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('내장 엑셀 양식을 불러오지 못했습니다.');
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 self.onmessage = async ({data}) => {
@@ -51,7 +59,20 @@ self.onmessage = async ({data}) => {
       self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'catalog', result});
       return;
     }
-    python.FS.writeFile('/templates.zip', new Uint8Array(await data.template.arrayBuffer()));
+    const builtIn = !data.template;
+    let templateBytes;
+    if (builtIn) {
+      builtInTemplate ??= loadBuiltInTemplate().catch(error => { builtInTemplate = undefined; throw error; });
+      try {
+        templateBytes = await builtInTemplate;
+      } catch {
+        self.postMessage({kind:'error', message:'내장 엑셀 양식을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.'});
+        return;
+      }
+    } else {
+      templateBytes = new Uint8Array(await data.template.arrayBuffer());
+    }
+    python.FS.writeFile('/templates.zip', templateBytes);
     if (data.kind === 'template') {
       const result = JSON.parse(python.runPython('browser_engine.inspect_templates()'));
       self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'template'});
@@ -60,7 +81,9 @@ self.onmessage = async ({data}) => {
     for (let i = 0; i < data.files.length; i += 1) {
       python.FS.writeFile('/input-' + i, new Uint8Array(await data.files[i].arrayBuffer()));
     }
-    python.globals.set('web_request', JSON.stringify({options:data.options, names:data.files.map(file => file.name), sections:data.sections}));
+    python.globals.set('web_request', JSON.stringify({
+      options:data.options, names:data.files.map(file => file.name), sections:data.sections, built_in_template:builtIn,
+    }));
     const result = JSON.parse(python.runPython('browser_engine.convert(web_request, web_progress)'));
     if (result.error) {
       self.postMessage({kind:'error', message:result.error});
@@ -70,7 +93,7 @@ self.onmessage = async ({data}) => {
     }
   } catch (error) {
     console.error(error);
-    self.postMessage({kind:'error', message:'변환하지 못했습니다. PDF와 양식 파일을 다시 선택해 주세요.'});
+    self.postMessage({kind:'error', message:'엑셀을 만들지 못했습니다. 입력 항목을 확인하고 다시 시도해 주세요.'});
   } finally {
     for (const key of ['web_progress','web_request']) {
       if (python.globals.has(key)) python.globals.delete(key);

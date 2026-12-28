@@ -94,10 +94,7 @@ button:disabled{opacity:.44;cursor:default}
 .file-tools svg{width:16px;height:16px}
 .included-name{justify-items:start;min-width:0;padding:3px 5px;text-align:left;overflow-wrap:anywhere}
 #clear-included{padding-inline:6px;font-size:.76rem}
-.template{display:flex;align-items:flex-start;gap:9px;margin-bottom:10px;color:var(--muted)}
-.template div{min-width:0;overflow-wrap:anywhere}
-.template button{flex-shrink:0}
-#template-help,#template-error:not([hidden]){margin-bottom:10px}
+#template-settings{margin-bottom:12px}
 .year select{min-height:34px}
 .actions{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:8px;position:sticky;bottom:8px;z-index:2}
 .feedback{flex:1;min-width:0}
