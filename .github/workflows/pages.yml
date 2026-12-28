@@ -2,6 +2,8 @@ name: Publish SamAn workspace
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '42 21 * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,12 +20,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Verify behavior
         run: node scripts/test-web.mjs
       - name: Verify manual PC launch registration
-        run: python3 -m unittest discover -s tests -p "test_pc_helper_*.py"
+        run: |
+          python3 -m unittest discover -s tests -p "test_pc_helper_*.py"
+          python3 -m unittest discover -s tests -p "test_pumsem_labor.py"
       - name: Build public files
         run: node scripts/build.mjs
+      - name: Refresh engineering wage notices from ETIS
+        run: |
+          python3 -m pip install --disable-pip-version-check xlrd==2.0.2 || echo "Using the previously verified wage data"
+          python3 scripts/update-pumsem-labor.py "품셈내역/labor-rates.json" "dist/품셈내역/labor-rates.json"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

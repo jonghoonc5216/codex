@@ -175,8 +175,9 @@ def convert(payload, progress):
             if Path(filename).name != filename or not filename.lower().endswith(".xlsx"):
                 raise ValueError("저장명칭을 확인해 주세요.")
             output = folder / filename
-            if options.pop("optional", False):
-                options["optional_sheet_template"] = converter.OPTION_BASIC_INTERPOLATION
+            optional = options.pop("optional", None)
+            if optional:
+                options["optional_sheet_template"] = converter.OPTION_BASIC_INTERPOLATION if optional is True else optional
             results = converter.build_workbook(
                 template_path=folder / "template.xlsx", pdf_paths=paths, output_path=output,
                 progress=progress, source_pages=source_pages, source_results=source_results, **options,

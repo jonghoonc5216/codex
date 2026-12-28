@@ -1,16 +1,14 @@
 import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
 import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=workload1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
+import laborCatalog from './labor-rates.json' with {type:'json'};
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
 const input = name => form.elements.namedItem(name);
-const rates = {
-  2023: [432440,335638,282545,261571,205686,240947,220894,186909],
-  2024: [446055,346855,293799,272915,213496,252328,238259,194029],
-  2025: [452718,358273,300980,284046,223644,267012,240710,204392],
-  2026: [467217,373353,310884,295138,235459,281075,250087,218142],
-};
+const rates = {...laborCatalog.years};
+const koreaDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'});
+let checkingRates = false;
 const labels = ['기술사','특급기술자','고급기술자','중급기술자','초급기술자','고급숙련','중급숙련','초급숙련'];
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
@@ -37,7 +35,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=national1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=fees1', import.meta.url));
   return worker;
 }
 
@@ -669,10 +667,26 @@ for (const name of ['project_area','construction_cost']) {
   input(name).addEventListener('input', () => applyGrouping(input(name)));
 }
 input('project_area').addEventListener('input',refreshFactorOutputs);
-input('optional').addEventListener('change', () => { el('construction').hidden = !input('optional').value; });
+input('optional').addEventListener('change', () => {
+  const selected = Boolean(input('optional').value);
+  el('construction').hidden = !selected;
+  el('road-standard').hidden = !selected;
+});
+
+function laborYears() {
+  return Object.keys(rates).sort((a,b)=>Number(b) - Number(a));
+}
+
+function setRateYear(year) {
+  el('labor-year').replaceChildren(...laborYears().map(value=>new Option(value + '년',value)));
+  el('labor-year').value = year;
+  rateInputs();
+}
 
 function rateInputs() {
-  el('show-rates').textContent = '노임단가 ' + input('labor_year').value + '년 기준';
+  const year = input('labor_year').value;
+  const record = rates[year];
+  el('show-rates').textContent = '노임단가 ' + year + '년 기준';
   el('rates').replaceChildren(...labels.map((name, i) => {
     const label = document.createElement('label');
     label.textContent = name;
@@ -680,15 +694,19 @@ function rateInputs() {
     field.name = 'rate' + i;
     field.inputMode = 'numeric';
     field.required = true;
-    field.value = numberFormat.format(rates[input('labor_year').value][i]);
+    field.value = numberFormat.format(record.rates[i]);
     field.addEventListener('input', () => applyGrouping(field));
     label.append(field);
     return label;
   }));
+  el('labor-effective').textContent = record.effective + ' 적용';
+  const notice = el('labor-notice');
+  notice.hidden = !record.source;
+  if (record.source) notice.href = record.source;
 }
-for (const year of Object.keys(rates).reverse()) el('labor-year').add(new Option(year + '년', year));
 el('labor-year').addEventListener('change', rateInputs);
-rateInputs();
+const effectiveYear = laborYears().find(year=>rates[year].effective <= koreaDate.format(new Date()));
+setRateYear(effectiveYear ?? laborYears().at(-1));
 
 function showRateEditor(open) {
   el('rate-editor').hidden = !open;
@@ -696,9 +714,68 @@ function showRateEditor(open) {
 }
 
 el('show-rates').onclick = () => showRateEditor(el('rate-editor').hidden);
-el('edit-rates').onclick = () => {
+
+function readRateUpdate(catalog) {
+  const entries = Object.entries(catalog.years ?? {});
+  if (!entries.length || !['verified','pending','unavailable'].includes(catalog.check)) {
+    throw new Error('노임단가 자료를 확인할 수 없습니다.');
+  }
+  for (const [year,record] of entries) {
+    if (!/^20\d{2}$/.test(year) || !/^20\d{2}-\d{2}-\d{2}$/.test(record?.effective) ||
+        !record.effective.startsWith(year + '-') || !Number.isFinite(Date.parse(record.effective)) ||
+        record.rates?.length !== labels.length || !record.rates.every(value=>Number.isSafeInteger(value) && value > 0)) {
+      throw new Error('노임단가 적용연도 또는 금액을 확인할 수 없습니다.');
+    }
+    if (record.source) {
+      const source = new URL(record.source);
+      if (source.origin !== 'https://www.etis.or.kr' || source.pathname !== '/bbsView.do') {
+        throw new Error('노임단가 공표처를 확인할 수 없습니다.');
+      }
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
+el('edit-rates').onclick = async () => {
+  if (checkingRates) return;
+  checkingRates = true;
+  updateAvailability();
   showRateEditor(true);
-  input('rate0').focus();
+  const status = el('labor-state');
+  status.hidden = false;
+  status.textContent = '공식 공표 자료 확인 중';
+  try {
+    const response = await fetch(new URL('./labor-rates.json',import.meta.url),{
+      cache:'no-store',signal:AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error('공표 자료를 불러올 수 없습니다.');
+    const latest = await response.json();
+    const verified = readRateUpdate(latest);
+    const latestYear = Object.keys(verified).sort().at(-1);
+    const checked = Date.parse(latest.checkedAt);
+    const recent = Number.isFinite(checked) && Date.now() - checked < 3 * 86400000;
+    const current = input('labor_year').value;
+    Object.assign(rates,verified);
+    if (latest.check === 'verified' && recent && latestYear === laborYears()[0]) {
+      setRateYear(latestYear);
+      status.textContent = latestYear + '년이 최신 공표입니다. ' + rates[latestYear].effective + ' 적용';
+    } else {
+      for (const year of laborYears()) {
+        if (![...el('labor-year').options].some(option=>option.value === year)) {
+          el('labor-year').add(new Option(year + '년',year));
+        }
+      }
+      el('labor-year').value = current;
+      status.textContent = latest.check === 'pending'
+        ? '새 공표의 단가를 확인하는 중입니다. 현재 입력값을 사용합니다.'
+        : '최신 공표 확인이 지연되고 있습니다. 확인된 자료는 ' + laborYears()[0] + '년까지입니다.';
+    }
+  } catch {
+    status.textContent = '공표 자료를 불러오지 못했습니다. 현재 입력값을 사용합니다.';
+  } finally {
+    checkingRates = false;
+    updateAvailability();
+  }
 };
 form.addEventListener('invalid', event => {
   if (el('rates').contains(event.target)) showRateEditor(true);
@@ -842,8 +919,8 @@ el('reset-template').onclick = async () => {
 
 function options(projectArea) {
   const payload = {area:projectArea};
-  const optional = Boolean(input('optional').value);
-  const cost = optional ? readNumber('construction_cost', '공사비', {empty:true}) : null;
+  const optional = input('optional').value;
+  const cost = optional ? readNumber('construction_cost', '공사비 (부가세 포함)', {min:1}) : null;
   for (const name of ['service_name','project_location','base_year','client_name','project_period']) {
     const value = input(name).value.trim();
     if (value.startsWith('=')) throw new Error('사업 정보에는 엑셀 산식을 넣을 수 없습니다.');
@@ -866,7 +943,8 @@ function options(projectArea) {
 }
 
 function updateAvailability() {
-  el('convert').disabled = busy || initializing || catalogPending;
+  el('convert').disabled = busy || initializing || catalogPending || checkingRates;
+  el('edit-rates').disabled = busy || checkingRates;
   for (const button of standardButtons) button.disabled = busy || initializing || catalogPending;
   el('choose-manual').disabled = initializing || catalogPending;
   el('reset-manual').disabled = catalogPending;
@@ -890,7 +968,7 @@ el('cancel').onclick = () => {
 };
 form.onsubmit = async ev => {
   ev.preventDefault();
-  if (busy || initializing || catalogPending) return;
+  if (busy || initializing || catalogPending || checkingRates) return;
   showError();
   try {
     if (!included.length) {

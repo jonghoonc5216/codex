@@ -29,6 +29,16 @@ SUMMARY_TEMPLATE_SHEET = "0.총괄"
 COVER_SHEET = "00.갑지"
 SUMMARY_SHEET = "00.총괄"
 OPTION_BASIC_INTERPOLATION = "기본 및 실시설계(조경, 토목)_직선보간법"
+ROAD_DESIGN_OPTIONS = {
+    "basic": ("기본설계", True, 1),
+    "detailed": ("실시설계", False, 1),
+    "interpolation": ("기본 및 실시설계", False, 1.45),
+    OPTION_BASIC_INTERPOLATION: ("기본 및 실시설계", False, 1.45),
+}
+ROAD_COST_THRESHOLDS = (10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000)
+ROAD_BASIC_RATES = (3.78, 3.33, 3.10, 2.82, 2.49, 2.20, 2.04, 1.86, 1.64, 1.45, 1.35, 1.23)
+ROAD_DETAILED_RATES = (6.16, 5.47, 5.10, 4.67, 4.15, 3.68, 3.43, 3.15, 2.79, 2.48, 2.31, 2.12)
+ROAD_DESIGN_STANDARD = "https://www.law.go.kr/LSW/flDownload.do?flSeq=171715195#page=14"
 OPTION_NONE = ""
 
 INVALID_SHEET_CHARS = re.compile(r"[\[\]:*?/\\']")
@@ -1655,6 +1665,37 @@ def replace_external_summary_references(sheet) -> None:
             cell.value = formula
 
 
+def configure_road_interpolation(sheet, label: str, basic: bool, multiplier: float) -> None:
+    rates = ROAD_BASIC_RATES if basic else ROAD_DETAILED_RATES
+    scale, exponent = (159.4915, -0.1806) if basic else (216.8792, -0.1718)
+    for row, (threshold, rate) in enumerate(zip(ROAD_COST_THRESHOLDS, rates, strict=True), 27):
+        sheet[f"H{row}"] = f"{threshold:,}억원 이하"
+        sheet[f"L{row}"] = rate
+        sheet[f"S{row}"] = threshold * 100_000_000
+    sheet.column_dimensions["S"].hidden = True
+    sheet["H39"] = "5,000억원 초과"
+    sheet["L39"] = f"{scale} × 공사비^{exponent}"
+
+    thresholds = "$S$27:$S$38"
+    bracket = f"MATCH(MAX(C4,$S$27),{thresholds},1)"
+    sheet["C4"] = "=ROUND(F4/1.1,0)"
+    sheet["C5"] = f"=IF(C4<=$S$27,$S$27,INDEX({thresholds},MIN(ROWS({thresholds}),{bracket}+1)))"
+    sheet["C6"] = f"=INDEX({thresholds},{bracket})"
+    sheet["C9"] = f"=INDEX($L$27:$L$38,MATCH(C6,{thresholds},0))"
+    sheet["C10"] = f"=INDEX($L$27:$L$38,MATCH(C5,{thresholds},0))"
+    sheet["J10"] = "=IF(C5=C6,0,J9/M9)"
+    sheet["C8"] = f"=IF(C4>$S$38,ROUND({scale}*C4^{exponent},2),ROUNDDOWN(H10-J10,2))"
+    sheet["B13"] = "설계 단계 적용배수"
+    sheet["D13"] = None
+    sheet["E13"] = multiplier
+    sheet["H13"] = "=C8" if multiplier == 1 else "=ROUNDDOWN(C8*E13,2)"
+    sheet["J13"] = "(동시 발주: 실시설계 요율의 1.45배)" if multiplier != 1 else f"({label} 도로 요율 적용)"
+    sheet["E2"] = f"{label} (도로 분야 요율 적용)"
+    sheet["H24"] = "가. 기본설계" if basic else "나. 실시설계"
+    sheet["B22"] = "출처  산업통상부 고시 제2026-124호 · 제13조, 제19조, 별표 1"
+    sheet["B22"].hyperlink = ROAD_DESIGN_STANDARD
+
+
 def add_optional_template_sheets(
     workbook: openpyxl.Workbook,
     selected_template: str | None,
@@ -1664,8 +1705,9 @@ def add_optional_template_sheets(
     selected = normalize_text(selected_template)
     if not selected:
         return []
-    if selected != OPTION_BASIC_INTERPOLATION:
+    if selected not in ROAD_DESIGN_OPTIONS:
         raise ValueError(f"지원하지 않는 추가 시트 양식입니다: {selected_template}")
+    label, basic, multiplier = ROAD_DESIGN_OPTIONS[selected]
     if not OPTIONAL_SHEET_TEMPLATE.exists():
         raise FileNotFoundError(f"추가 시트 템플릿 파일이 없습니다: {OPTIONAL_SHEET_TEMPLATE}")
 
@@ -1675,8 +1717,8 @@ def add_optional_template_sheets(
 
     source_main = template_workbook[template_workbook.sheetnames[0]]
     source_interpolation = template_workbook[template_workbook.sheetnames[1]]
-    main_title = make_optional_sheet_name(workbook, next_index, "기본 및 실시설계(조경,토목분야)")
-    interpolation_title = make_optional_sheet_name(workbook, next_index, "보간(조경,토목공사)", sub_index=1)
+    main_title = make_optional_sheet_name(workbook, next_index, f"{label}(도로요율)")
+    interpolation_title = make_optional_sheet_name(workbook, next_index, f"보간({label})", sub_index=1)
 
     main_sheet = copy_external_sheet(source_main, workbook, main_title, len(workbook.sheetnames))
     interpolation_sheet = copy_external_sheet(source_interpolation, workbook, interpolation_title, len(workbook.sheetnames))
@@ -1690,6 +1732,8 @@ def add_optional_template_sheets(
     replace_sheet_references(main_sheet, sheet_name_map)
     replace_sheet_references(interpolation_sheet, sheet_name_map)
     main_sheet["A3"] = main_title
+    main_sheet["G16"] = "(10만 원 미만 절사)"
+    configure_road_interpolation(interpolation_sheet, label, basic, multiplier)
     if construction_cost and construction_cost.strip():
         cost_text = construction_cost.strip()
         normalized_cost = cost_text.replace(",", "")

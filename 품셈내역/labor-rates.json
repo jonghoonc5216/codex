@@ -1,0 +1,19 @@
+{
+  "checkedAt": "2026-12-28T23:47:00Z",
+  "check": "verified",
+  "years": {
+    "2023": {"effective": "2023-01-01", "rates": [432440,335638,282545,261571,205686,240947,220894,186909]},
+    "2024": {"effective": "2024-01-01", "rates": [446055,346855,293799,272915,213496,252328,238259,194029]},
+    "2025": {"effective": "2025-01-01", "rates": [452718,358273,300980,284046,223644,267012,240710,204392]},
+    "2026": {
+      "effective": "2026-01-01",
+      "rates": [467217,373353,310884,295138,235459,281075,250087,218142],
+      "source": "https://www.etis.or.kr/bbsView.do?boardId=TOTALBBS&categorygroup2=TB050&leftParam=1&topParam=3&boardNo=176466268144302"
+    },
+    "2027": {
+      "effective": "2027-01-01",
+      "rates": [471145,381699,328473,306329,248933,295901,261689,225011],
+      "source": "https://www.etis.or.kr/bbsView.do?boardId=TOTALBBS&categorygroup2=TB050&leftParam=1&topParam=3&boardNo=179663181506278"
+    }
+  }
+}

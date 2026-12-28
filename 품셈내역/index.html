@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=workload1">
-  <script type="module" src="./app.mjs?v=workload1"></script>
+  <link rel="stylesheet" href="./style.css?v=fees1">
+  <script type="module" src="./app.mjs?v=fees1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -125,24 +125,37 @@
           </section>
           <div class="bottom-settings">
             <section class="sheet catalog-panel" id="design-panel">
-              <h2>실시설계</h2>
+              <h2>설계 대가</h2>
               <div class="fields design">
-                <label>추가 양식<select name="optional"><option value="">선택 안 함</option><option value="interpolation">기본 및 실시설계 (직선보간법)</option></select></label>
-                <label id="construction" hidden>공사비 (원)<input name="construction_cost" inputmode="numeric"></label>
+                <label>도로요율 추가 양식
+                  <select name="optional">
+                    <option value="">선택 안 함</option>
+                    <option value="basic">기본설계</option>
+                    <option value="detailed">실시설계</option>
+                    <option value="interpolation">기본 및 실시설계</option>
+                  </select>
+                </label>
+                <label id="construction" hidden>공사비 (부가세 포함, 원)<input name="construction_cost" inputmode="numeric"></label>
+                <a id="road-standard" href="https://www.law.go.kr/LSW/flDownload.do?flSeq=171715195#page=14" class="subtle reference-link" target="_blank" rel="noopener" hidden>도로요율 원본 기준</a>
               </div>
             </section>
             <section class="sheet catalog-panel" id="labor-panel">
               <h2>노임단가</h2>
               <div class="rate-actions">
-                <button type="button" id="show-rates" aria-expanded="false" aria-controls="rate-editor">노임단가 2026년 기준</button>
+                <button type="button" id="show-rates" aria-expanded="false" aria-controls="rate-editor">노임단가 기준연도</button>
                 <button type="button" id="edit-rates" aria-controls="rate-editor">노임단가 업데이트</button>
               </div>
+              <p class="subtle" id="labor-state" role="status" hidden></p>
               <div id="rate-editor" hidden>
                 <div class="section-head">
                   <h3>노임단가 <small>건설 부문</small></h3>
                   <label class="year"><span class="sr-only">노임단가 기준연도</span><select id="labor-year" name="labor_year"></select></label>
                 </div>
                 <div id="rates" class="fields rates"></div>
+                <p class="subtle" id="labor-source">
+                  <span id="labor-effective"></span>
+                  <a id="labor-notice" class="reference-link" target="_blank" rel="noopener" hidden>협회 공표문</a>
+                </p>
               </div>
             </section>
             <section class="sheet catalog-panel" id="manual-panel">
