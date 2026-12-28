@@ -4,7 +4,7 @@ let engine, spreadsheet, pdfReader, builtInTemplate;
 async function init() {
   importScripts(runtime + 'pyodide.js');
   const python = await loadPyodide({ indexURL: runtime });
-  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py'].map(async name => {
+  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py', 'catalog_tables.py', 'national_catalog.py'].map(async name => {
     const url = new URL(name, self.location.href);
     url.search = self.location.search;
     const response = await fetch(url);
@@ -55,7 +55,8 @@ self.onmessage = async ({data}) => {
     python.globals.set('web_progress', (percent, message) => self.postMessage({kind:'progress', percent, message}));
     if (data.manual) python.FS.writeFile('/manual.pdf', new Uint8Array(await data.manual.arrayBuffer()));
     if (data.kind === 'catalog') {
-      const result = JSON.parse(python.runPython('browser_engine.inspect_catalog(web_progress)'));
+      python.globals.set('web_standard',data.standard);
+      const result = JSON.parse(python.runPython('browser_engine.inspect_catalog(web_progress, web_standard)'));
       self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'catalog', result});
       return;
     }
@@ -95,7 +96,7 @@ self.onmessage = async ({data}) => {
     console.error(error);
     self.postMessage({kind:'error', message:'엑셀을 만들지 못했습니다. 입력 항목을 확인하고 다시 시도해 주세요.'});
   } finally {
-    for (const key of ['web_progress','web_request']) {
+    for (const key of ['web_progress','web_request','web_standard']) {
       if (python.globals.has(key)) python.globals.delete(key);
     }
     for (const name of ['/manual.pdf', '/templates.zip', '/result.xlsx', ...(data.files || []).map((_, i) => '/input-' + i)]) {

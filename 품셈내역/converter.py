@@ -92,6 +92,11 @@ class ExtractResult:
     amount_entries: list[dict[str, object]] = field(default_factory=list)
     coefficients: dict[str, float] = field(default_factory=dict)
     coefficient_pages: list[int] = field(default_factory=list)
+    coefficient_standard: str = "national"
+    coefficient_rule: str | None = None
+    facility_area: float | None = None
+    application_ratio: float = 1.0
+    workload_digits: int = 2
 
 
 def normalize_text(value: object) -> str:
@@ -1076,6 +1081,7 @@ def fill_workload_sheet(
     ratio: float = 1.0,
     coefficient_refs: dict[str, str] | None = None,
     coefficient_overrides: dict[int, str] | None = None,
+    coefficient_title: str | None = None,
 ) -> int:
     prepare_workload_template_sheet(sheet)
     data_start, data_end, summary_row = find_workload_block(sheet)
@@ -1104,6 +1110,8 @@ def fill_workload_sheet(
 
     result.amount_entries = []
     coefficient_rows = []
+    landscape_coefficients = coefficient_refs is not None and result.coefficient_standard == "landscape"
+    workload_digits = result.workload_digits
     row = data_start
     for item in result.items:
         item_entry: dict[str, object] = {
@@ -1124,7 +1132,7 @@ def fill_workload_sheet(
             for column_offset, value in enumerate(item.values, start=3):
                 sheet.cell(row=row, column=column_offset).value = value
             for target_column, source_column, value in zip(adjusted_columns, raw_columns, item.values, strict=True):
-                sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},2)"
+                sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},{workload_digits})"
             if coefficient_refs is None:
                 sheet[f"O{row}"] = factor_formula(item.factor_symbol)
             else:
@@ -1152,7 +1160,7 @@ def fill_workload_sheet(
                 for column_offset, value in enumerate(child.values, start=3):
                     sheet.cell(row=row, column=column_offset).value = value
                 for target_column, source_column, value in zip(adjusted_columns, raw_columns, child.values, strict=True):
-                    sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},2)"
+                    sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},{workload_digits})"
                 if coefficient_refs is None:
                     sheet[f"O{row}"] = factor_formula(child.factor_symbol)
                 else:
@@ -1188,9 +1196,12 @@ def fill_workload_sheet(
         for row in (2, 3):
             for cell in sheet[row][:16]:
                 cell.value = None
-        sheet["A2"] = "환산·보정계수는 국토 적용계수 시트에서 확인할 수 있습니다."
+        sheet["A2"] = f"환산·보정계수는 {coefficient_title} 시트에서 확인할 수 있습니다."
         for row, item in coefficient_rows:
-            factor = "*".join(coefficient_refs[key] for key in item.factor_symbol.split())
+            symbols = item.factor_symbol.split()
+            factor = "*".join(coefficient_refs[key] for key in symbols)
+            if landscape_coefficients and "①" in symbols:
+                factor += "*" + quote_sheet_ref(coefficient_title) + "$L$7"
             override = coefficient_overrides[id(item)]
             sheet[f"N{row}"] = f'=IF({override}="",{factor},{override})'
     style_workload_sheet(sheet, data_start, summary_row, inserted_header_rows)
@@ -1876,15 +1887,36 @@ def add_cover_summary_sheets(
 
 
 def add_coefficient_sheet(workbook, result):
-    title = unique_sheet_name(workbook, "국토 적용계수")
+    landscape = result.coefficient_standard == "landscape"
+    title = unique_sheet_name(workbook, "조경 적용계수" if landscape else "국토 적용계수")
     sheet = workbook.create_sheet(title)
     sheet.append(["기호", "적용값", "구분"])
     refs = {}
     for symbol, value in result.coefficients.items():
         sheet.append([symbol, value, "환산계수" if symbol in "①②③④⑤⑥⑦⑧" else "보정계수"])
         refs[symbol] = f"{quote_sheet_ref(title)}$B${sheet.max_row}"
+        if result.coefficient_rule == "area" and symbol == "①":
+            sheet.cell(sheet.max_row, 2).value = "=ROUND(($L$2/$L$3)^IF($L$2<=$L$3,$L$4,$L$5),1)"
+        if result.coefficient_rule == "bf" and symbol == "㉯":
+            sheet.cell(sheet.max_row, 2).value = "=IF($L$2<=900,0.8,IF($L$2<=4000,1,IF($L$2<=10000,1.2,IF($L$2<=20000,1.4,IF($L$2<=40000,1.6,1.8)))))"
+    if landscape:
+        if result.coefficient_rule == "area":
+            for row, (label, value) in enumerate([
+                ("사업대상지 면적 (㎡)", f"={quote_sheet_ref(COVER_SHEET)}$Q$34"),
+                ("기준면적 (㎡)", 5000), ("5,000㎡ 이하 승수", 0.7), ("5,000㎡ 초과 승수", 0.4),
+            ], 2):
+                sheet.cell(row, 11, label)
+                sheet.cell(row, 12, value)
+        if result.coefficient_rule == "bf":
+            sheet["K2"] = "공원시설 면적 (㎡)"
+            sheet["L2"] = result.facility_area
+        sheet["K7"] = "적용비율"
+        sheet["L7"] = result.application_ratio
+        sheet["L7"].number_format = "0.##%"
+        sheet.column_dimensions["K"].width = 24
+        sheet.column_dimensions["L"].width = 16
     sheet.append([])
-    sheet.append(["원본", "2026.01 국토계획 표준품셈"])
+    sheet.append(["원본", "조경설계 표준품셈" if landscape else "국토계획 표준품셈"])
     sheet.append(["기준인원수", result.header_lines[0]])
     if result.coefficient_pages:
         sheet.append(["계수 기준", "PDF " + ", ".join(map(str, result.coefficient_pages)) + "쪽"])
@@ -1917,7 +1949,7 @@ def add_coefficient_sheet(workbook, result):
     for column, width in (("E", 46), ("F", 18), ("G", 16), ("H", 16), ("I", 52)):
         sheet.column_dimensions[column].width = width
     sheet.freeze_panes = "A2"
-    return refs, overrides
+    return refs, overrides, title
 
 
 def build_workbook(
@@ -2012,7 +2044,9 @@ def build_workbook(
         )
         workload_sheet = workbook.copy_worksheet(workload_template)
         workload_sheet.title = workload_name
-        coefficient_refs, coefficient_overrides = add_coefficient_sheet(workbook, result) if result.coefficients else (None, None)
+        coefficient_refs, coefficient_overrides, coefficient_title = (
+            add_coefficient_sheet(workbook, result) if result.coefficients else (None, None, None)
+        )
 
         summary_row = fill_workload_sheet(
             workload_sheet,
@@ -2030,6 +2064,7 @@ def build_workbook(
             ratio=ratio,
             coefficient_refs=coefficient_refs,
             coefficient_overrides=coefficient_overrides,
+            coefficient_title=coefficient_title,
         )
         update_amount_sheet(
             amount_sheet,

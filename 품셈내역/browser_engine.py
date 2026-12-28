@@ -37,11 +37,13 @@ def unpack_templates(source, folder, *, built_in=False):
         raise ValueError("공식 v1.3.0 웹용 양식 ZIP을 선택해 주세요. 압축을 풀거나 내용물을 수정하면 사용할 수 없습니다.") from exc
 
 
-def inspect_catalog(progress):
+def inspect_catalog(progress, standard="landscape"):
     try:
-        from catalog import build_catalog
-
-        return json.dumps(build_catalog("/manual.pdf", progress), ensure_ascii=False)
+        if standard == "national":
+            from national_catalog import national_catalog as build
+        else:
+            from catalog import build_catalog as build
+        return json.dumps(build("/manual.pdf", progress), ensure_ascii=False)
     except Exception as exc:
         return json.dumps({"error": str(exc)[:500] or "품셈 원본을 분석하지 못했습니다."}, ensure_ascii=False)
 
@@ -58,7 +60,7 @@ def inspect_templates():
 def prepared_result(path, section):
     from converter import ExtractResult, WorkItem, WorkSubItem
 
-    if section.get("kind") != "national":
+    if "coefficients" not in section:
         source = section["source"]
         items = []
         for data in source["items"]:
@@ -73,7 +75,15 @@ def prepared_result(path, section):
         len(symbol) != 1 or symbol not in "①②③④⑤⑥⑦⑧㉮㉯㉰㉱" or
         not math.isfinite(value) or value < 0 for symbol, value in coefficients.items()
     ):
-        raise ValueError("국토계획 환산·보정계수의 적용값을 확인해 주세요.")
+        raise ValueError("환산·보정계수의 적용값을 확인해 주세요.")
+    standard = section.get("kind", "landscape")
+    rule = section.get("rule") if standard == "landscape" else None
+    facility_area = section.get("facilityArea")
+    ratio = section.get("ratio", 1)
+    if rule == "bf" and (not isinstance(facility_area, (int, float)) or not math.isfinite(facility_area) or facility_area <= 0):
+        raise ValueError("BF 예비인증의 공원시설 면적을 확인해 주세요.")
+    if not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio < 0:
+        raise ValueError("조경설계 적용비율을 확인해 주세요.")
     items = []
     group = None
     for row in section["rows"]:
@@ -102,6 +112,8 @@ def prepared_result(path, section):
     return ExtractResult(
         path, len(section["pages"]), [], [", ".join(map(str, section["pages"])) + "쪽"],
         notes, items, [], coefficients=coefficients, coefficient_pages=section["factorPages"],
+        coefficient_standard=standard, coefficient_rule=rule, facility_area=facility_area, application_ratio=ratio,
+        workload_digits=1 if standard == "landscape" and section.get("rounding") == 1 else 2,
     )
 
 
@@ -132,7 +144,7 @@ def convert(payload, progress):
                 subfolder = folder / f"section-{index}"
                 path = subfolder / name
                 paths.append(path)
-                if national or section.get("source"):
+                if "coefficients" in section or section.get("source"):
                     source_results[path] = prepared_result(path, section)
                 else:
                     subfolder.mkdir()

@@ -18,9 +18,10 @@ function access(mode, callback) {
   });
 }
 
-export const loadManual = () => access('readonly', store => store.get('revision'));
-export const saveManual = value => access('readwrite', store => store.put(value, 'revision'));
-export const deleteManual = () => access('readwrite', store => store.delete('revision'));
+const revisionKey = standard => standard === 'national' ? 'national-revision' : 'revision';
+export const loadManual = standard => access('readonly', store => store.get(revisionKey(standard)));
+export const saveManual = (standard, value) => access('readwrite', store => store.put(value, revisionKey(standard)));
+export const deleteManual = standard => access('readwrite', store => store.delete(revisionKey(standard)));
 export const loadTemplate = () => access('readonly', store => store.get('template'));
 export const saveTemplate = file => access('readwrite', store => store.put(file, 'template'));
 export const deleteTemplate = () => access('readwrite', store => store.delete('template'));

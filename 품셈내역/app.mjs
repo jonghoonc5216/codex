@@ -1,4 +1,5 @@
-import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=builtin1';
+import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
+import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor } from './workload-rules.mjs?v=factors1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -15,9 +16,11 @@ const maxPdf = 50 * 1024 * 1024;
 let template, worker, timer, resultURL, busy = false;
 let initializing = true;
 let manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
-let discipline = 'landscape', catalogPending = false, landscapeRevision, downloadCatalogURL;
+let discipline = 'landscape', catalogPending = false, downloadCatalogURL, referenceManifest;
 const included = [];
 const coefficientSettings = new Map();
+const revisions = new Map();
+const catalogHashes = new Map();
 const standards = {
   landscape: {name:'조경설계 표준품셈', pdf:'standard.pdf', data:'landscape-catalog.json'},
   national: {name:'국토계획 표준품셈', pdf:'national-standard.pdf', data:'national-catalog.json'},
@@ -33,7 +36,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=builtin1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=factors1', import.meta.url));
   return worker;
 }
 
@@ -55,7 +58,7 @@ function showCatalog() {
   const list = el('catalog-list');
   const terms = el('catalog-query').value.split(/\s+/).map(catalogSearch).filter(Boolean);
   const entries = catalog.entries.filter(entry => {
-    const text = catalogSearch([entry.code,entry.section,entry.title].join(' '));
+    const text = catalogSearch([entry.code ?? '제' + entry.chapter + '장',entry.section,entry.title].join(' '));
     return terms.every(term => text.includes(term));
   });
   let chapter;
@@ -151,7 +154,7 @@ function showPreview() {
     return tr;
   }));
   el('preview-rows').closest('.table-view').scrollTop = 0;
-  const notes = selected.notes ?? [];
+  const notes = selected.notes ?? selected.source?.notes ?? [];
   el('basis-notes').hidden = !notes.length;
   el('basis-notes').open = false;
   el('basis-note-list').replaceChildren(...notes.map(note => {
@@ -173,19 +176,20 @@ function setManual(key, result, file) {
   manualURL = local ? URL.createObjectURL(file) : new URL(source.pdf, import.meta.url).href;
   const national = key === 'national';
   for (const button of standardButtons) button.setAttribute('aria-pressed', String(button.dataset.standard === key));
-  el('choose-manual').hidden = national;
-  el('publish-manual').hidden = national;
-  el('catalog-search').hidden = !national;
   el('catalog-list').classList.toggle('national',national);
+  el('catalog-query').placeholder = national ? '예: 12-6, 실시계획인가' : '예: 기본설계, BF 예비인증';
   if (changed) {
     el('catalog-query').value = '';
   }
   el('view-manual').href = manualURL;
   el('reset-manual').hidden = !local;
+  el('reanalyze-manual').hidden = !local || result.schema === 2;
   el('download-manual').hidden = !local;
-  el('download-catalog').hidden = !local || !result.pdfHash;
+  el('download-catalog').hidden = !local || result.schema !== 2;
   if (local) el('download-manual').href = manualURL;
   else el('download-manual').removeAttribute('href');
+  el('download-manual').download = source.pdf;
+  el('download-catalog').download = source.data;
   if (local && result.pdfHash) {
     downloadCatalogURL = URL.createObjectURL(new Blob([JSON.stringify(result)], {type:'application/json'}));
     el('download-catalog').href = downloadCatalogURL;
@@ -195,6 +199,13 @@ function setManual(key, result, file) {
   }
   el('manual-name').textContent = local ? file.name : [result.published,source.name].filter(Boolean).join(' ');
   el('manual-meta').textContent = (local ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
+  const previousHash = catalogHashes.get(key);
+  if (catalogHashes.has(key) && previousHash !== result.pdfHash) {
+    for (const itemKey of coefficientSettings.keys()) {
+      if (JSON.parse(itemKey)[0] === key) coefficientSettings.delete(itemKey);
+    }
+  }
+  catalogHashes.set(key,result.pdfHash);
   const entries = new Map(result.entries.map(entry => [entryKey(key, entry), entry]));
   for (let i = included.length - 1; i >= 0; i--) {
     const item = included[i];
@@ -224,12 +235,13 @@ async function sharedCatalog(key) {
 async function inspectManual(file) {
   if (busy) return;
   const job = ++inspectionJob;
+  const key = discipline;
   const savedMeta = el('manual-meta').textContent;
   running(true);
   status('품셈 원본 확인 중',0);
   catalogError();
   try {
-    const result = await inspectFile({kind:'catalog', manual:file}, (message, percent) => {
+    const result = await inspectFile({kind:'catalog', standard:key, manual:file}, (message, percent) => {
       el('manual-meta').textContent = message;
       status(message, percent);
     });
@@ -238,12 +250,12 @@ async function inspectManual(file) {
     let persistenceError = '';
     try {
       running(true,false);
-      await saveManual({file,result});
+      await saveManual(key,{file,result});
     } catch {
       persistenceError = '이 브라우저에 변경사항을 저장하지 못했습니다. 새로고침하면 이전 원본으로 돌아올 수 있습니다.';
     }
-    landscapeRevision = {file,result};
-    setManual('landscape',result,file);
+    revisions.set(key,{file,result});
+    setManual(key,result,file);
     catalogError(persistenceError);
     status('변환 준비됨',0);
   } catch (error) {
@@ -263,7 +275,7 @@ el('manual-input').onchange = ({target}) => {
   target.value = '';
   if (!file) return;
   if (!/\.pdf$/i.test(file.name) || !file.size || file.size > maxPdf) {
-    catalogError('50MB 이하의 조경설계 표준품셈 전체 PDF를 선택해 주세요.');
+    catalogError('50MB 이하의 ' + standards[discipline].name + ' 전체 PDF를 선택해 주세요.');
     return;
   }
   inspectManual(file);
@@ -275,13 +287,21 @@ async function loadCatalog(key, reset = false) {
   updateAvailability();
   catalogError();
   try {
-    if (key === 'landscape' && landscapeRevision && !reset) {
-      setManual(key,landscapeRevision.result,landscapeRevision.file);
+    if (!revisions.has(key)) revisions.set(key,await loadManual(key).catch(() => null));
+    const saved = revisions.get(key);
+    if (saved?.file && saved.result?.entries?.length && !reset) {
+      if (saved.result.schema !== 2 && saved.result.pdfHash) {
+        const shared = await sharedCatalog(key).catch(() => null);
+        if (shared?.pdfHash === saved.result.pdfHash) {
+          saved.result = shared;
+        }
+      }
+      setManual(key,saved.result,saved.file);
     } else {
       const result = await sharedCatalog(key);
       if (reset) {
-        await deleteManual();
-        landscapeRevision = undefined;
+        await deleteManual(key);
+        revisions.set(key,null);
       }
       setManual(key,result);
     }
@@ -298,14 +318,9 @@ async function loadCatalog(key, reset = false) {
 for (const button of standardButtons) button.onclick = () => {
   if (button.dataset.standard !== discipline || !catalog) loadCatalog(button.dataset.standard);
 };
-el('reset-manual').onclick = () => loadCatalog('landscape',true);
+el('reset-manual').onclick = () => loadCatalog(discipline,true);
+el('reanalyze-manual').onclick = () => inspectManual(revisions.get(discipline).file);
 el('catalog-query').oninput = showCatalog;
-
-async function initCatalog() {
-  const saved = await loadManual().catch(() => null);
-  if (saved?.file && saved.result?.entries?.length) landscapeRevision = saved;
-  await loadCatalog('landscape');
-}
 
 function showError(message = '') {
   el('error').textContent = message;
@@ -324,105 +339,213 @@ function readNumber(name, label, {min = 0, empty = false} = {}) {
   }
   return value;
 }
-function round2(value) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+function factorSettings(kind, entry) {
+  const key = entryKey(kind,entry);
+  if (!coefficientSettings.has(key)) coefficientSettings.set(key,{values:{},useAlternative:false});
+  return coefficientSettings.get(key);
 }
-function factorInputs() {
-  const area = readNumber('area', '대상면적');
-  const base_area = readNumber('base_area', '기준면적');
-  const exponent = readNumber('exponent', '승수', {min:-Infinity});
-  if (!base_area) throw new Error('기준면적은 0보다 커야 합니다.');
-  const conversion_factor1 = readNumber('conversion_factor1', '환산계수1');
-  const conversion_factor2 = readNumber('conversion_factor2', '환산계수2');
-  const ratio = readNumber('ratio', '적용비율') / 100;
-  const base = round2((area / base_area) ** exponent);
-  const applied = round2(base * conversion_factor1 * conversion_factor2 * ratio);
-  if (!Number.isFinite(base) || !Number.isFinite(applied)) throw new Error('작업량 계수를 계산할 수 없는 입력입니다.');
-  return {area, base_area, exponent, conversion_factor1, conversion_factor2, ratio, base, applied};
+
+function addFactorField(label, key, control) {
+  const field = document.createElement('label');
+  field.textContent = label;
+  control.dataset.coefficient = key;
+  field.append(control);
+  el('coefficient-inputs').append(field);
+  return control;
 }
-function updateFactors() {
-  try {
-    const {base, applied} = factorInputs();
-    el('base-factor').value = base.toFixed(2);
-    el('applied-factor').value = applied.toFixed(2);
-  } catch {
-    el('base-factor').value = el('applied-factor').value = '–';
+
+function refreshFactorOutputs() {
+  const area = numeric(input('project_area').value.replace(/\s*(?:㎡|m²|m2)$/i,''));
+  el('linked-area').value = area == null ? '–' : numberFormat.format(area);
+  if (!selected?.rule) return;
+  const states = factorSettings(discipline,selected).values;
+  const design = designAreaFactor(area);
+  const site = siteTypes[states.site];
+  const difficulty = (selected.rule === 'bf' ? bfDifficulty : site?.difficulty)?.[states.difficulty];
+  const values = {
+    exponent:design.exponent,
+    areaFactor:design.factor,
+    siteFactor:site?.factor,
+    difficultyFactor:difficulty?.factor,
+    facilityFactor:bfAreaFactor(numeric(states.facilityArea)),
+  };
+  for (const output of el('coefficient-inputs').querySelectorAll('output')) {
+    const value = values[output.dataset.coefficient];
+    if (Object.hasOwn(values,output.dataset.coefficient)) output.value = value == null ? '–' : value.toFixed(1);
   }
 }
 
-function nationalSelection() {
-  return discipline === 'national' ? selected : null;
-}
-
-function updateFactorMode() {
-  const national = Boolean(nationalSelection());
-  const includesLandscape = included.some(item => item.kind === 'landscape');
-  const landscape = includesLandscape || (!national && !included.length);
-  el('workload-factors').hidden = !landscape && !national;
-  el('coefficient-reference').hidden = !landscape && !national;
-  el('landscape-formula').hidden = !landscape;
-  el('national-reference').hidden = !national;
-  el('landscape-factors').hidden = el('landscape-factors').disabled = !landscape;
-  el('landscape-factor-title').hidden = !national;
-  el('national-factors').hidden = el('national-factors').disabled = !national;
-  updateAvailability();
+function renderReferences(entry) {
+  const panel = el('coefficient-details');
+  const content = el('coefficient-pages');
+  const pages = entry?.reference ?? [];
+  el('coefficient-reference').hidden = !pages.length;
+  panel.open = false;
+  content.replaceChildren();
+  const hash = catalog.pdfHash;
+  const kind = discipline;
+  const sourceURL = manualURL;
+  const referenceKey = panel.dataset.entry;
+  panel.ontoggle = async () => {
+    if (!panel.open || content.childElementCount || !pages.length) return;
+    for (const {page,lines} of pages) {
+      const group = document.createElement('div');
+      group.className = 'coefficient-page';
+      const heading = document.createElement('strong');
+      heading.textContent = 'PDF ' + page + '쪽';
+      const fallback = document.createElement('p');
+      fallback.textContent = lines.join('\n');
+      const link = document.createElement('a');
+      link.className = 'reference-link';
+      link.href = sourceURL + '#page=' + page;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '원본 쪽 열기';
+      group.append(heading,link,fallback);
+      content.append(group);
+      referenceManifest ??= fetch(new URL('./factor-references.json', import.meta.url))
+        .then(response => response.ok ? response.json() : null).catch(() => null);
+      const assets = (await referenceManifest)?.[kind];
+      if (panel.dataset.entry !== referenceKey) return;
+      if (assets?.pdfHash !== hash || !assets?.pages.includes(page)) continue;
+      const image = document.createElement('img');
+      image.loading = 'lazy';
+      image.alt = entry.title + ' 환산·보정계수 원본 표 (' + page + '쪽)';
+      fallback.hidden = true;
+      image.onerror = () => {
+        image.remove();
+        fallback.hidden = false;
+      };
+      image.src = new URL('factor-pages/' + kind + '-' + page + '.webp',import.meta.url).href;
+      group.append(image);
+    }
+  };
 }
 
 function renderCoefficients() {
-  const entry = discipline === 'national' ? selected : null;
-  const key = entry && entryKey(discipline, entry);
-  const settings = coefficientSettings.get(key) ?? {values:{}, useAlternative:false};
-  el('national-factor-title').textContent = entry?.title ?? '';
-  el('coefficient-inputs').replaceChildren(...(entry?.reviewOnly ? [] : entry?.factors ?? []).map(({symbol,label,default:value}) => {
-    const field = document.createElement('label');
-    field.textContent = label + ' ' + symbol;
-    const control = document.createElement('input');
-    control.inputMode = 'decimal';
-    control.dataset.coefficient = symbol;
-    control.value = settings.values[symbol] ?? value ?? '';
-    control.oninput = () => {
-      settings.values[symbol] = control.value;
-      coefficientSettings.set(key, settings);
-      control.removeAttribute('aria-invalid');
-    };
-    field.append(control);
-    return field;
-  }));
-  el('coefficient-links').replaceChildren(...(entry?.factorPages ?? []).map(page => {
-    const link = document.createElement('a');
-    link.className = 'button quiet';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.href = manualURL + '#page=' + page;
-    link.textContent = '계수 기준 ' + page + '쪽';
-    return link;
-  }));
-  el('coefficient-help').textContent = entry?.reviewOnly ??
-    '원본 기준에 따라 적용값을 입력합니다. 업무별 예외는 엑셀의 국토 적용계수 시트에서 조정합니다.';
-  el('alternate-grade').hidden = entry?.reviewOnly || !entry?.rows.some(row => row.alternative != null);
-  el('use-alternate').checked = settings.useAlternative;
-  el('use-alternate').onchange = event => {
-    settings.useAlternative = event.target.checked;
-    coefficientSettings.set(key, settings);
+  const entry = selected;
+  el('coefficient-inputs').replaceChildren();
+  el('factor-title').textContent = entry?.title ?? '';
+  const settings = entry ? factorSettings(discipline,entry) : {values:{},useAlternative:false};
+  const output = (label,key,value = '–') => {
+    const element = document.createElement('output');
+    element.value = value;
+    addFactorField(label,key,element);
   };
-  updateFactorMode();
+  const number = (label,key,value = '') => {
+    const field = document.createElement('input');
+    field.inputMode = 'decimal';
+    field.value = settings.values[key] ?? value;
+    field.oninput = () => {
+      if (key === 'facilityArea') applyGrouping(field);
+      settings.values[key] = field.value;
+      field.removeAttribute('aria-invalid');
+      refreshFactorOutputs();
+    };
+    addFactorField(label,key,field);
+  };
+  const select = (label,key,choices) => {
+    const field = document.createElement('select');
+    field.add(new Option('선택',''));
+    for (const [value,description] of choices) field.add(new Option(description,value));
+    field.value = settings.values[key] ?? '';
+    field.onchange = () => {
+      settings.values[key] = field.value;
+      if (key === 'site') {
+        delete settings.values.difficulty;
+        renderCoefficients();
+        el('coefficient-inputs').querySelector('[data-coefficient="site"]')?.focus({preventScroll:true});
+      } else {
+        field.removeAttribute('aria-invalid');
+        refreshFactorOutputs();
+      }
+    };
+    addFactorField(label,key,field);
+  };
+  const difficultyOptions = levels => (levels ?? []).map(({label},index) => [String(index),label]);
+  let guidance = '원본 기준을 펼쳐 이 항목의 계수를 확인하고 적용값을 입력하세요.';
+  if (entry?.reviewOnly) {
+    guidance = entry.reviewOnly;
+  } else if (entry?.rule === 'area') {
+    output('기준면적 (㎡)','baseArea','5,000');
+    output('승수','exponent');
+    output('환산계수 ①','areaFactor');
+    select('대상지 성격 ㉮','site',Object.entries(siteTypes).map(([key,site]) => [key,site.label]));
+    select('업무 난이도 ㉯','difficulty',difficultyOptions(siteTypes[settings.values.site]?.difficulty));
+    output('보정계수 ㉮','siteFactor');
+    output('보정계수 ㉯','difficultyFactor');
+    guidance = '사업면적이 5,000㎡ 이하면 승수 0.7, 초과하면 0.4를 적용합니다. ② 식은 1.0입니다.';
+  } else if (entry?.rule === 'bf') {
+    output('환산계수 ① (식)','fixed','1.0');
+    number('공원시설 면적 (㎡)','facilityArea');
+    output('시설면적 보정계수 ㉯','facilityFactor');
+    select('업무 난이도 ㉮','difficulty',difficultyOptions(bfDifficulty));
+    output('난이도 보정계수 ㉮','difficultyFactor');
+    guidance = '공원시설 면적은 단위공원 한 곳의 시설면적입니다.';
+  } else if (entry?.factors) {
+    for (const {symbol,label,default:value} of entry.factors) {
+      if (value == null) number(label + ' ' + symbol,symbol);
+      else output(label + ' ' + symbol,symbol,Number(value).toFixed(1));
+    }
+  } else if (entry) {
+    guidance = '품셈 원본의 저장 원본 다시 확인을 눌러 항목별 기준을 읽어 주세요.';
+  }
+  if (discipline === 'landscape' && entry?.factors) number('적용비율 (%)','ratio','100');
+  el('coefficient-help').textContent = entry ? guidance : '';
+  el('alternate-grade').hidden = Boolean(entry?.reviewOnly || !entry?.rows.some(row => row.alternative != null));
+  el('use-alternate').checked = settings.useAlternative;
+  el('use-alternate').onchange = event => { settings.useAlternative = event.target.checked; };
+  refreshFactorOutputs();
+  const referenceKey = entry ? catalog.pdfHash + entryKey(discipline,entry) : '';
+  if (el('coefficient-details').dataset.entry !== referenceKey) {
+    el('coefficient-details').dataset.entry = referenceKey;
+    renderReferences(entry);
+  }
 }
 
-function nationalSection(item) {
+function calculationError(item, key, label) {
+  const error = new Error(key === 'saved'
+    ? '품셈 원본에서 저장 원본 다시 확인을 눌러 주세요.'
+    : item.entry.title + '의 ' + label + ' 값을 확인해 주세요.');
+  error.item = item;
+  error.symbol = key;
+  return error;
+}
+
+function sectionFor(item, projectArea) {
+  const {entry,kind} = item;
+  if (!entry.factors) throw calculationError(item,'saved');
+  const settings = factorSettings(kind,entry);
+  const values = settings.values;
   const coefficients = {};
-  const settings = coefficientSettings.get(item.key);
-  for (const {symbol, default:defaultValue} of item.entry.factors) {
-    const text = String(settings?.values[symbol] ?? defaultValue ?? '').trim();
-    const value = Number(text);
-    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(value)) {
-      const error = new Error(item.entry.title + '의 ' + symbol + ' 계수 적용값을 확인해 주세요.');
-      error.item = item;
-      error.symbol = symbol;
-      throw error;
+  let facilityArea;
+  if (entry.rule === 'area') {
+    const {factor} = designAreaFactor(projectArea);
+    const site = siteTypes[values.site];
+    const difficulty = site?.difficulty[values.difficulty];
+    if (factor == null) throw calculationError(item,'project_area','사업면적');
+    if (!site) throw calculationError(item,'site','대상지 성격');
+    if (!difficulty) throw calculationError(item,'difficulty','업무 난이도');
+    Object.assign(coefficients,{'①':factor,'②':1,'㉮':site.factor,'㉯':difficulty.factor});
+  } else if (entry.rule === 'bf') {
+    facilityArea = numeric(values.facilityArea);
+    const areaFactor = bfAreaFactor(facilityArea);
+    const difficulty = bfDifficulty[values.difficulty];
+    if (areaFactor == null) throw calculationError(item,'facilityArea','공원시설 면적');
+    if (!difficulty) throw calculationError(item,'difficulty','업무 난이도');
+    Object.assign(coefficients,{'①':1,'㉮':difficulty.factor,'㉯':areaFactor});
+  } else {
+    for (const {symbol,default:value} of entry.factors) {
+      const coefficient = value ?? numeric(values[symbol]);
+      if (coefficient == null) throw calculationError(item,symbol,symbol + ' 계수 적용값');
+      coefficients[symbol] = coefficient;
     }
-    coefficients[symbol] = value;
   }
-  return {...item.entry, kind:'national', coefficients, useAlternative:Boolean(settings?.useAlternative)};
+  const percentage = kind === 'landscape' ? numeric(values.ratio ?? '100') : 100;
+  if (percentage == null) throw calculationError(item,'ratio','적용비율');
+  return {title:entry.title,kind,rule:entry.rule,rows:entry.rows,notes:entry.notes ?? [],
+    pages:entry.pages,factorPages:entry.factorPages,coefficients,ratio:percentage / 100,
+    rounding:entry.rounding,facilityArea,useAlternative:settings.useAlternative};
 }
 
 function applyGrouping(field) {
@@ -439,13 +562,10 @@ function applyGrouping(field) {
   field.setSelectionRange(caret, caret);
   return true;
 }
-for (const name of ['project_area','area','base_area','construction_cost']) {
-  input(name).addEventListener('input', () => {
-    if (applyGrouping(input(name)) && name === 'project_area' && input(name).value) input('area').value = input(name).value;
-    updateFactors();
-  });
+for (const name of ['project_area','construction_cost']) {
+  input(name).addEventListener('input', () => applyGrouping(input(name)));
 }
-for (const name of ['exponent','conversion_factor1','conversion_factor2','ratio']) input(name).addEventListener('input',updateFactors);
+input('project_area').addEventListener('input',refreshFactorOutputs);
 input('optional').addEventListener('change', () => { el('construction').hidden = !input('optional').value; });
 
 function rateInputs() {
@@ -534,7 +654,7 @@ function renderIncluded() {
   for (const row of el('catalog-list').querySelectorAll('.catalog-option')) {
     row.querySelector('input').checked = checked.has(row.dataset.catalogKey);
   }
-  updateFactorMode();
+  updateAvailability();
 }
 
 el('clear-included').onclick = () => {
@@ -617,9 +737,8 @@ el('reset-template').onclick = async () => {
   }
 };
 
-function options(national) {
-  const projectArea = readNumber('project_area', '사업면적', {empty:true});
-  const {base, applied, ...payload} = national ? {area:projectArea} : factorInputs();
+function options(projectArea) {
+  const payload = {area:projectArea};
   const optional = Boolean(input('optional').value);
   const cost = optional ? readNumber('construction_cost', '공사비', {empty:true}) : null;
   for (const name of ['service_name','project_location','base_year','client_name','project_period']) {
@@ -636,7 +755,6 @@ function options(national) {
   return {
     ...payload, output: output + '.xlsx', optional,
     area_text: payload.area === null ? null : numberFormat.format(payload.area) + '㎡',
-    base_area_text: national ? null : numberFormat.format(payload.base_area) + '㎡',
     project_area: projectArea === null ? null : numberFormat.format(projectArea),
     construction_cost: cost === null ? null : String(cost),
     labor_rate_year: Number(input('labor_year').value),
@@ -676,11 +794,9 @@ form.onsubmit = async ev => {
       el('catalog-heading').focus();
       throw new Error('품셈 목차에서 엑셀에 포함할 항목을 체크해 주세요.');
     }
-    const sections = included.map(item => item.kind === 'national'
-      ? nationalSection(item)
-      : {title:item.entry.title, pages:item.entry.pages, source:item.entry.source});
-    const nationalOnly = sections.length > 0 && sections.every(section => section.kind === 'national');
-    const settings = options(nationalOnly);
+    const projectArea = readNumber('project_area', '사업면적', {empty:true});
+    const sections = included.map(item => sectionFor(item,projectArea));
+    const settings = options(projectArea);
     const start = Date.now();
     el('elapsed').textContent = '00:00';
     running(true);
@@ -711,13 +827,14 @@ form.onsubmit = async ev => {
       status('변환 완료',100);
       el('complete').showModal();
     };
-    const source = sections.some(section => section.kind !== 'national' && !section.source) ? landscapeRevision?.file : null;
-    worker.postMessage({files:[], template, options:settings, sections, manual:source});
+    worker.postMessage({files:[], template, options:settings, sections});
   } catch (error) {
     running(false); status('입력 확인 필요',0);
     if (error.item) {
       await previewIncluded(error.item);
-      const field = el('coefficient-inputs').querySelector(`[data-coefficient="${error.symbol}"]`);
+      const field = error.symbol === 'project_area' ? input('project_area')
+        : error.symbol === 'saved' ? el('reanalyze-manual')
+        : el('coefficient-inputs').querySelector(`[data-coefficient="${error.symbol}"]`);
       field?.setAttribute('aria-invalid','true');
       field?.focus();
     }
@@ -725,7 +842,7 @@ form.onsubmit = async ev => {
   }
 };
 updateAvailability();
-Promise.all([initTemplate(), initCatalog()]).then(() => {
+Promise.all([initTemplate(), loadCatalog('landscape')]).then(() => {
   initializing = false;
   el('choose-template').disabled = false;
   updateAvailability();
