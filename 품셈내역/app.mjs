@@ -1,5 +1,5 @@
 import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
-import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor } from './workload-rules.mjs?v=factors1';
+import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=workload1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 
 const el = id => document.getElementById(id);
@@ -138,6 +138,14 @@ function showPreview() {
   el('basis-table').hidden = !rows.length;
   const corrections = rows.some(row => row.adjustments?.length);
   el('adjustment-heading').hidden = !corrections;
+  const showWorkload = Boolean(rows.length && selected.factors && !selected.reviewOnly);
+  for (const id of ['applied-heading','workload-footer','workload-summary']) {
+    el(id).hidden = !showWorkload;
+  }
+  const preview = el('basis-table');
+  preview.classList.toggle('has-workload',showWorkload);
+  for (const heading of preview.querySelectorAll('.applied-column')) heading.hidden = !showWorkload;
+  el('workload-spacer').colSpan = corrections ? 8 : 7;
   el('preview-rows').replaceChildren(...rows.map(row => {
     const tr = document.createElement('tr');
     tr.classList.toggle('group',row.group || !row.values.length);
@@ -147,10 +155,18 @@ function showPreview() {
     });
     const cells = [row.label, row.unit, ...values, row.values.length ? row.factor : ''];
     if (corrections) cells.push(row.adjustments?.join(' · ') ?? '');
-    for (const value of cells) {
-      const td = document.createElement('td');
-      td.textContent = value;
-      tr.append(td);
+    for (const [index,value] of cells.entries()) {
+      const cell = document.createElement(index ? 'td' : 'th');
+      if (!index) cell.scope = 'row';
+      cell.textContent = value;
+      tr.append(cell);
+    }
+    if (showWorkload) {
+      for (let i = 0; i < 6; i++) {
+        const cell = tr.insertCell();
+        cell.className = 'applied-value';
+        if (!i) cell.classList.add('applied-start');
+      }
     }
     return tr;
   }));
@@ -355,11 +371,47 @@ function addFactorField(label, key, control) {
   return control;
 }
 
+function projectAreaValue() {
+  try {
+    return readNumber('project_area','사업면적',{empty:true});
+  } catch {
+    return null;
+  }
+}
+
+function refreshWorkload(calculation) {
+  if (el('workload-summary').hidden) return;
+  const digits = discipline === 'landscape' && selected.rounding === 1 ? 1 : 2;
+  const result = appliedWorkload(selected.rows,{...calculation,digits});
+  const write = (element,value) => {
+    const text = typeof value === 'number' ? numberFormat.format(value) : value;
+    if (element.textContent !== text) element.textContent = text;
+  };
+  const renderValues = (row, values) => {
+    for (const [index,cell] of [...row.cells].slice(-6).entries()) write(cell,values[index] ?? '');
+  };
+  const rows = el('preview-rows').rows;
+  for (const [index,row] of result.detail.entries()) {
+    renderValues(rows[index],row.values);
+    rows[index].classList.toggle('workload-pending',row.pending);
+  }
+  const total = result.total ?? '–';
+  renderValues(el('workload-totals'),[...result.totals,total]);
+  write(el('workload-total'),total);
+  const label = result.pending ? '계산된 작업량 합계' : '적용 작업량 합계';
+  write(el('workload-total-label'),label);
+  write(el('workload-footer-label'),result.pending ? '계산된 합계' : '합계');
+  write(el('workload-state'),result.pending ? '입력 대기 업무 ' + numberFormat.format(result.pending) + '개' : '');
+}
+
 function refreshFactorOutputs() {
-  const area = numeric(input('project_area').value.replace(/\s*(?:㎡|m²|m2)$/i,''));
+  const area = projectAreaValue();
   el('linked-area').value = area == null ? '–' : numberFormat.format(area);
-  if (discipline === 'national' && selected?.factors && !selected.reviewOnly) {
-    const plan = nationalPlan(selected,catalog.pdfHash,factorSettings(discipline,selected).values,area);
+  if (!selected?.factors || selected.reviewOnly) return;
+  const calculation = sectionFactors({entry:selected,kind:discipline},area);
+  refreshWorkload(calculation);
+  const {plan,coefficients,exponent} = calculation;
+  if (plan) {
     for (const {symbol,value,manual} of plan.results) {
       if (manual) continue;
       const output = el('coefficient-inputs').querySelector('output[data-coefficient="' + symbol + '"]');
@@ -376,16 +428,13 @@ function refreshFactorOutputs() {
     return;
   }
   if (!selected?.rule) return;
-  const states = factorSettings(discipline,selected).values;
-  const design = designAreaFactor(area);
-  const site = siteTypes[states.site];
-  const difficulty = (selected.rule === 'bf' ? bfDifficulty : site?.difficulty)?.[states.difficulty];
+  const bf = selected.rule === 'bf';
   const values = {
-    exponent:design.exponent,
-    areaFactor:design.factor,
-    siteFactor:site?.factor,
-    difficultyFactor:difficulty?.factor,
-    facilityFactor:bfAreaFactor(numeric(states.facilityArea)),
+    exponent,
+    areaFactor:coefficients['①'],
+    siteFactor:coefficients['㉮'],
+    difficultyFactor:coefficients[bf ? '㉮' : '㉯'],
+    facilityFactor:coefficients['㉯'],
   };
   for (const output of el('coefficient-inputs').querySelectorAll('output')) {
     const value = values[output.dataset.coefficient];
@@ -505,7 +554,7 @@ function renderCoefficients() {
     output('난이도 보정계수 ㉮','difficultyFactor');
     guidance = '공원시설 면적은 단위공원 한 곳의 시설면적입니다.';
   } else if (discipline === 'national' && entry?.factors) {
-    const plan = nationalPlan(entry,catalog.pdfHash,settings.values,numeric(input('project_area').value));
+    const plan = nationalPlan(entry,catalog.pdfHash,settings.values,projectAreaValue());
     for (const control of plan.controls) {
       if (control.choices) select(control.label,control.key,control.choices,control.value);
       else number(control.label,control.key,'',control.integer);
@@ -527,7 +576,10 @@ function renderCoefficients() {
   el('coefficient-help').textContent = entry ? guidance : '';
   el('alternate-grade').hidden = Boolean(entry?.reviewOnly || !entry?.rows.some(row => row.alternative != null));
   el('use-alternate').checked = settings.useAlternative;
-  el('use-alternate').onchange = event => { settings.useAlternative = event.target.checked; };
+  el('use-alternate').onchange = event => {
+    settings.useAlternative = event.target.checked;
+    refreshFactorOutputs();
+  };
   refreshFactorOutputs();
   const referenceKey = entry ? catalog.pdfHash + entryKey(discipline,entry) : '';
   if (el('coefficient-details').dataset.entry !== referenceKey) {
@@ -545,50 +597,58 @@ function calculationError(item, key, label) {
   return error;
 }
 
-function sectionFor(item, projectArea) {
+function sectionFactors(item, projectArea) {
   const {entry,kind} = item;
-  if (!entry.factors) throw calculationError(item,'saved');
-  const settings = factorSettings(kind,entry);
-  const values = settings.values;
+  const {values,useAlternative} = factorSettings(kind,entry);
   const coefficients = {};
+  let missing;
   let facilityArea;
-  let nationalCalculation;
+  let exponent;
+  let plan;
+  const set = (symbol,value,key,label) => {
+    coefficients[symbol] = value;
+    if (value == null) missing ??= [key,label];
+  };
   if (entry.rule === 'area') {
-    const {factor} = designAreaFactor(projectArea);
+    const design = designAreaFactor(projectArea);
+    exponent = design.exponent;
     const site = siteTypes[values.site];
     const difficulty = site?.difficulty[values.difficulty];
-    if (factor == null) throw calculationError(item,'project_area','사업면적');
-    if (!site) throw calculationError(item,'site','대상지 성격');
-    if (!difficulty) throw calculationError(item,'difficulty','업무 난이도');
-    Object.assign(coefficients,{'①':factor,'②':1,'㉮':site.factor,'㉯':difficulty.factor});
+    set('①',design.factor,'project_area','사업면적');
+    coefficients['②'] = 1;
+    set('㉮',site?.factor,'site','대상지 성격');
+    set('㉯',difficulty?.factor,'difficulty','업무 난이도');
   } else if (entry.rule === 'bf') {
     facilityArea = numeric(values.facilityArea);
     const areaFactor = bfAreaFactor(facilityArea);
     const difficulty = bfDifficulty[values.difficulty];
-    if (areaFactor == null) throw calculationError(item,'facilityArea','공원시설 면적');
-    if (!difficulty) throw calculationError(item,'difficulty','업무 난이도');
-    Object.assign(coefficients,{'①':1,'㉮':difficulty.factor,'㉯':areaFactor});
+    Object.assign(coefficients,{'①':1,'㉮':difficulty?.factor,'㉯':areaFactor});
+    if (areaFactor == null) missing = ['facilityArea','공원시설 면적'];
+    else if (!difficulty) missing = ['difficulty','업무 난이도'];
   } else if (kind === 'national') {
-    const plan = nationalPlan(entry,catalogHashes.get(kind),values,projectArea);
+    plan = nationalPlan(entry,catalogHashes.get(kind),values,projectArea);
     for (const result of plan.results) {
-      if (result.value == null) {
-        throw calculationError(item,result.missing ?? result.symbol,plan.labels.get(result.missing) ?? result.label);
-      }
-      coefficients[result.symbol] = result.value;
+      set(result.symbol,result.value,result.missing ?? result.symbol,plan.labels.get(result.missing) ?? result.label);
     }
-    nationalCalculation = nationalWorksheet(plan);
   } else {
     for (const {symbol,default:value} of entry.factors) {
-      const coefficient = value ?? numeric(values[symbol]);
-      if (coefficient == null) throw calculationError(item,symbol,symbol + ' 계수 적용값');
-      coefficients[symbol] = coefficient;
+      set(symbol,value ?? numeric(values[symbol]),symbol,symbol + ' 계수 적용값');
     }
   }
   const percentage = kind === 'landscape' ? numeric(values.ratio ?? '100') : 100;
-  if (percentage == null) throw calculationError(item,'ratio','적용비율');
+  if (percentage == null) missing ??= ['ratio','적용비율'];
+  const ratio = percentage == null ? null : percentage / 100;
+  return {coefficients,ratio,facilityArea,useAlternative,missing,plan,exponent};
+}
+
+function sectionFor(item, projectArea) {
+  const {entry,kind} = item;
+  if (!entry.factors) throw calculationError(item,'saved');
+  const {coefficients,ratio,facilityArea,useAlternative,missing,plan} = sectionFactors(item,projectArea);
+  if (missing) throw calculationError(item,...missing);
   return {title:entry.title,kind,rule:entry.rule,rows:entry.rows,notes:entry.notes ?? [],
-    pages:entry.pages,factorPages:entry.factorPages,coefficients,ratio:percentage / 100,
-    rounding:entry.rounding,facilityArea,nationalCalculation,useAlternative:settings.useAlternative};
+    pages:entry.pages,factorPages:entry.factorPages,coefficients,ratio,
+    rounding:entry.rounding,facilityArea,nationalCalculation:plan && nationalWorksheet(plan),useAlternative};
 }
 
 function applyGrouping(field) {

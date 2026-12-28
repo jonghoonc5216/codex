@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=national1">
-  <script type="module" src="./app.mjs?v=national1"></script>
+  <link rel="stylesheet" href="./style.css?v=workload1">
+  <script type="module" src="./app.mjs?v=workload1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -83,11 +83,39 @@
               <h2 id="preview-title">기준인원수 미리보기</h2>
               <a class="button quiet" id="view-pages" target="_blank" rel="noopener" hidden>원본 표 보기</a>
             </div>
-            <p class="subtle" id="preview-meta" aria-live="polite">목차 준비 중</p>
-            <div class="table-view" id="basis-table" tabindex="0" aria-label="선택 항목 기준인원수">
+            <div class="preview-meta-row">
+              <p class="subtle" id="preview-meta" aria-live="polite">목차 준비 중</p>
+              <p id="workload-summary" aria-live="polite" aria-atomic="true" hidden>
+                <span id="workload-total-label">적용 작업량 합계</span> <strong id="workload-total">–</strong> 인·일
+                <span id="workload-state"></span>
+              </p>
+            </div>
+            <div class="table-view" id="basis-table" tabindex="0" role="region" aria-label="선택 항목 기준인원수와 적용 작업량">
               <table>
-                <thead><tr><th scope="col">기본업무</th><th scope="col">단위</th><th scope="col">기술사</th><th scope="col">특급</th><th scope="col">고급</th><th scope="col">중급</th><th scope="col">초급</th><th scope="col">환산계수</th><th scope="col" id="adjustment-heading" hidden>보정계수</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th rowspan="2" scope="col">기본업무</th><th rowspan="2" scope="col">단위</th>
+                    <th colspan="5" scope="colgroup">기준인원수</th>
+                    <th rowspan="2" scope="col">환산계수</th><th rowspan="2" scope="col" id="adjustment-heading" hidden>보정계수</th>
+                    <th colspan="6" scope="colgroup" class="applied-value applied-start" id="applied-heading" hidden>적용 작업량 (인·일)</th>
+                  </tr>
+                  <tr>
+                    <th scope="col">기술사</th><th scope="col">특급</th><th scope="col">고급</th><th scope="col">중급</th><th scope="col">초급</th>
+                    <th scope="col" class="applied-column applied-value applied-start" hidden>기술사</th>
+                    <th scope="col" class="applied-column applied-value" hidden>특급</th>
+                    <th scope="col" class="applied-column applied-value" hidden>고급</th>
+                    <th scope="col" class="applied-column applied-value" hidden>중급</th>
+                    <th scope="col" class="applied-column applied-value" hidden>초급</th>
+                    <th scope="col" class="applied-column applied-value" hidden>합계</th>
+                  </tr>
+                </thead>
                 <tbody id="preview-rows"></tbody>
+                <tfoot id="workload-footer" hidden>
+                  <tr id="workload-totals">
+                    <th scope="row" id="workload-footer-label">합계</th><td id="workload-spacer" colspan="7"></td>
+                    <td class="applied-start"></td><td></td><td></td><td></td><td></td><td></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
             <details class="publish" id="basis-notes" hidden>

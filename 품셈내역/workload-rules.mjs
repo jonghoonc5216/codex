@@ -45,3 +45,53 @@ export function bfAreaFactor(area) {
   return [[900,0.8], [4000,1], [10000,1.2], [20000,1.4], [40000,1.6], [Infinity,1.8]]
     .find(([upper]) => area <= upper)[1];
 }
+
+const grades = 5;
+
+function adjustedRow(row, {coefficients,ratio,useAlternative}, scale) {
+  if (!row.values.length && /^\d+[.)]\s/.test(row.label)) return null;
+  const basis = [...(row.values.length ? row.values : row.referenceValues ?? [])];
+  const symbols = [...(row.factor ?? '')].filter(symbol=>'①②③④⑤⑥⑦⑧'.includes(symbol));
+  if (Object.hasOwn(coefficients,'①(조사)') && /^1[.)](?:\d|\s)/.test(row.label)) {
+    for (const [index,symbol] of symbols.entries()) {
+      if (symbol === '①') symbols[index] = '①(조사)';
+    }
+  }
+  symbols.push(...(row.adjustments ?? []));
+  if (!basis.length || !symbols.length) return null;
+  if (useAlternative && row.alternative != null) {
+    basis[0] = basis[row.alternative];
+    basis[row.alternative] = null;
+  }
+  const factors = symbols.map(symbol=>coefficients[symbol]);
+  if (symbols.includes('①')) factors.push(ratio);
+  if (!factors.every(Number.isFinite)) return {pending:true,basis};
+  const factor = factors.reduce((product,value)=>product * value,1);
+  // Sum rounded grade values, the same order of operations as the Excel sheet.
+  const values = basis.map(value=>value == null ? null : Math.round(Number((value * factor * scale).toPrecision(15))));
+  if (values.some(value=>value != null && !Number.isFinite(value))) return {pending:true,basis};
+  return {values};
+}
+
+export function appliedWorkload(rows, calculation) {
+  const scale = 10 ** calculation.digits;
+  const totals = Array(grades).fill(null);
+  let pending = 0;
+  const convert = values => values.map(value=>value == null ? '' : value / scale);
+  const sum = values => values.reduce((total,value)=>total + (value ?? 0),0);
+  const detail = rows.map(row=>{
+    const adjusted = adjustedRow(row,calculation,scale);
+    if (!adjusted) return {values:[],pending:false};
+    if (adjusted.pending) {
+      pending++;
+      return {values:[...adjusted.basis.map(value=>value == null ? '' : '–'),'–'],pending:true};
+    }
+    const {values} = adjusted;
+    for (const [index,value] of values.entries()) {
+      if (value != null) totals[index] = (totals[index] ?? 0) + value;
+    }
+    return {values:convert([...values,sum(values)]),pending:false};
+  });
+  const total = totals.some(value=>value != null) ? sum(totals) / scale : null;
+  return {detail,totals:convert(totals),total,pending};
+}
