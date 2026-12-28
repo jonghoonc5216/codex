@@ -5,8 +5,10 @@ from dataclasses import replace
 import math
 from pathlib import Path
 
+from shapely.geometry import Point
+
 import cadastral_core as core
-from drawing_edits import rename_dxf_layer, split_parcels
+from drawing_edits import polygon_rings, rename_dxf_layer, split_parcels
 
 
 def layer_catalog(path: Path) -> list[dict]:
@@ -290,6 +292,23 @@ class DrawingReview:
             [replace(parcel, label=None) if index in self.excluded else parcel for index, parcel in enumerate(parcels)],
             {name: [index for index in indices if index not in self.excluded] for name, indices in labels.items()},
         )
+
+    def output_cuts(self):
+        cuts = {}
+        for index, cut in self.cuts.items():
+            if index in self.excluded:
+                continue
+            pieces = cut["inside"]
+            label_point = self.components[1][index].label_point
+            if not label_point or not any(piece.covers(Point(label_point)) for piece in pieces):
+                inside_point = max(pieces, key=lambda piece: piece.area).representative_point()
+                label_point = (inside_point.x, inside_point.y)
+            cuts[index] = {
+                "parts": [polygon_rings(piece) for piece in pieces],
+                "area": sum(piece.area for piece in pieces),
+                "label_point": label_point,
+            }
+        return cuts
 
     def response(self, saved_codes, include_drawing):
         entries = self.current_entries()

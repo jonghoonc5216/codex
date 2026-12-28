@@ -32,8 +32,8 @@ WEB = Path(__file__).resolve().parent
 PAGES_ORIGIN = "https://jonghoonc5216.github.io"
 PAGES_URL = PAGES_ORIGIN + "/codex/" + quote("지적검토") + "/"
 APP_ID = "l-jijeok-pc"
-APP_PROTOCOL = 4
-APP_PORT = 8765
+APP_PROTOCOL = 5
+APP_PORT = 8766
 UPLOAD_LIMIT = 64 * 1024 * 1024
 WORK_TTL = 2 * 60 * 60
 MAX_WORKSPACES = 6
@@ -476,6 +476,7 @@ class Handler(BaseHTTPRequestHandler):
                 "vworld_domain": domain,
                 "admin_code_map": {region: code_map[region] for region in regions},
                 "review_components": workspace.review.output_components(),
+                "review_cuts": workspace.review.output_cuts(),
                 "review_entries": entries,
                 "review_summary": summary,
             })
@@ -530,7 +531,7 @@ def main():
         if not packaged:
             parser.error("웹 실행 연결은 Windows용 L-Jijeok-PC.exe로 등록해주세요.")
         try:
-            target = windows_profile.register_launcher(sys.executable)
+            target = windows_profile.register_launcher(sys.executable, APP_PROTOCOL)
         except (OSError, KeyError):
             parser.exit(1, "웹 실행 연결에 실패했습니다. 실행 중인 지적검토 PC 도구를 닫고 다시 시도해주세요.\n")
         if options.register_only:
@@ -555,7 +556,7 @@ def main():
                     if not options.no_browser:
                         webbrowser.open(PAGES_URL)
                     return
-                parser.exit(1, "8765 포트를 사용 중인 프로그램을 닫은 뒤 다시 실행해주세요.\n")
+                parser.exit(1, f"{APP_PORT} 포트를 사용 중인 프로그램을 닫은 뒤 다시 실행해주세요.\n")
             server = LocalServer(0, Path(directory))
         with server:
             print(f"{core.APP_NAME} 웹 실행 중 {server.origin}", flush=True)

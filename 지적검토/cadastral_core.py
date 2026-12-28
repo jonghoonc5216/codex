@@ -51,6 +51,8 @@ PARTIAL_HATCH_MARK_LAYER = "L-지적검토_부분해치"
 PARTIAL_CIRCLE_MARK_LAYER = "L-지적확인_부분원"
 PARTIAL_HATCH_MARK_ACI = 92
 PARTIAL_CIRCLE_MARK_ACI = 3
+CUT_BOUNDARY_LAYER = "L-편입절단경계"
+CUT_BOUNDARY_ACI = 3
 OWNER_STATUS_STYLES = {
     "개인": ("2. H 개인", 2),
     "법인": ("2. H 법인", 30),
@@ -2569,6 +2571,24 @@ def multi_sumif_formula(
     return excel_sum_formula(parts)
 
 
+def shared_owner_summary_formulas(detail_results: list[dict]) -> tuple[str, str]:
+    counts = []
+    areas = []
+    terms = ("도유", "시유", "군유", "구유", "시군구유", "공유", "지방자치")
+    for result in detail_results:
+        owner_range = detail_field_range(result, "owner_type")
+        if not owner_range:
+            continue
+        normalized = f'SUBSTITUTE({owner_range}," ","")'
+        matches = "+".join(f"ISNUMBER(SEARCH({excel_string_literal(term)},{normalized}))" for term in terms)
+        is_shared = f"--(({matches})>0)"
+        counts.append(f"SUMPRODUCT({is_shared})")
+        area_range = detail_field_range(result, "applied_area")
+        if area_range:
+            areas.append(f"SUMPRODUCT({is_shared},{area_range})")
+    return excel_sum_formula(counts), excel_sum_formula(areas)
+
+
 def sync_cover_summary_formulas(wb, detail_results: list[dict]) -> None:
     if COVER_SHEET_NAME not in wb.sheetnames:
         return
@@ -2581,7 +2601,6 @@ def sync_cover_summary_formulas(wb, detail_results: list[dict]) -> None:
 
     owner_rows = {
         7: "국유지",
-        9: "군유지",
         11: "개인",
         12: "법인",
         13: "기타단체",
@@ -2589,6 +2608,8 @@ def sync_cover_summary_formulas(wb, detail_results: list[dict]) -> None:
     for row, criteria in owner_rows.items():
         cover.cell(row, 5).value = multi_countif_formula(detail_results, "owner_type", criteria)
         cover.cell(row, 6).value = multi_sumif_formula(detail_results, "owner_type", criteria)
+    cover["B9"] = "공유지"
+    cover["E9"], cover["F9"] = shared_owner_summary_formulas(detail_results)
 
     land_categories = [
         ("전", "전"),
@@ -2608,7 +2629,7 @@ def sync_cover_summary_formulas(wb, detail_results: list[dict]) -> None:
     for row, (_, criteria) in enumerate(land_categories, 19):
         cover.cell(row, 5).value = multi_countif_formula(detail_results, "land_category", criteria)
         cover.cell(row, 6).value = multi_sumif_formula(detail_results, "land_category", criteria)
-    for row in list(owner_rows) + list(range(19, 32)):
+    for row in [*owner_rows, 9, *range(19, 32)]:
         cover.cell(row, 6).number_format = "#,##0"
 
 
@@ -2982,6 +3003,8 @@ def make_dxf_hatch(
     owner_handle: str | None,
     layer_name: str = HATCH_MARK_LAYER,
     color: int = HATCH_MARK_ACI,
+    *,
+    holes: list[list[Point]] | None = None,
 ) -> list[str]:
     entity = [
         "0",
@@ -3020,21 +3043,33 @@ def make_dxf_hatch(
             "71",
             "0",
             "91",
-            "1",
-            "92",
-            "7",
-            "72",
-            "1",
-            "73",
-            "1",
-            "93",
-            str(len(vertices)),
+            str(1 + len(holes or [])),
         ]
     )
-    for x, y in vertices:
-        entity.extend(["10", dxf_fmt(x), "20", dxf_fmt(y), "42", "0.0"])
-    entity.extend(["97", "0", "75", "0", "76", "1", "98", "0"])
+    for flags, ring in [(7, vertices), *((18, hole) for hole in holes or [])]:
+        entity.extend(["92", str(flags), "72", "1", "73", "1", "93", str(len(ring))])
+        for x, y in ring:
+            entity.extend(["10", dxf_fmt(x), "20", dxf_fmt(y), "42", "0.0"])
+        entity.extend(["97", "0"])
+    entity.extend(["75", "0", "76", "1", "98", "0"])
     return entity
+
+
+def make_cut_boundary_entities(cuts, next_handle, owner_handle) -> list[str]:
+    entities = []
+    for cut in cuts.values():
+        for exterior, holes in cut["parts"]:
+            for ring in [exterior, *holes]:
+                entities.extend(["0", "LWPOLYLINE", "5", next_handle()])
+                if owner_handle:
+                    entities.extend(["330", owner_handle])
+                entities.extend([
+                    "100", "AcDbEntity", "8", CUT_BOUNDARY_LAYER,
+                    "100", "AcDbPolyline", "90", str(len(ring)), "70", "1",
+                ])
+                for x, y in ring:
+                    entities.extend(["10", dxf_fmt(x), "20", dxf_fmt(y)])
+    return entities
 
 
 def make_dxf_circle(
@@ -3224,7 +3259,7 @@ def format_dxf_ratio(value: float) -> str:
     return f"{value:.1f}"
 
 
-def collect_dxf_review_marks(dxf_path: Path, *, components=None) -> tuple[list[dict], float]:
+def collect_dxf_review_marks(dxf_path: Path, *, components=None, cuts=None) -> tuple[list[dict], float]:
     site_boundaries, parcels, _ = components or read_dxf_cadastral_components(dxf_path)
     active_sites = active_site_boundaries(site_boundaries, parcels)
     if not active_sites:
@@ -3237,7 +3272,7 @@ def collect_dxf_review_marks(dxf_path: Path, *, components=None) -> tuple[list[d
 
     marks: list[dict] = []
     seen_polygons: set[tuple[tuple[float, float], ...]] = set()
-    for parcel in parcels:
+    for parcel_index, parcel in enumerate(parcels):
         if not parcel.label:
             continue
         included_area = 0.0
@@ -3256,10 +3291,14 @@ def collect_dxf_review_marks(dxf_path: Path, *, components=None) -> tuple[list[d
         if key in seen_polygons:
             continue
         seen_polygons.add(key)
-        label_point = parcel.label_point or polygon_centroid(vertices)
+        cut = cuts.get(parcel_index) if cuts else None
+        if cut:
+            included_area = cut["area"]
+        label_point = cut["label_point"] if cut else parcel.label_point or polygon_centroid(vertices)
         marks.append(
             {
                 "parcel_no": parcel.label,
+                "parcel_index": parcel_index,
                 "vertices": vertices,
                 "label_point": label_point,
                 "included_area": included_area,
@@ -3344,23 +3383,25 @@ def create_annotated_review_dxf(
     mode: str,
     *,
     components=None,
+    cuts=None,
 ) -> dict:
-    marks, circle_radius = collect_dxf_review_marks(dxf_path, components=components)
+    cuts = cuts or {}
+    marks, circle_radius = collect_dxf_review_marks(dxf_path, components=components, cuts=cuts)
     lines, encoding = read_text_lines_with_encoding(dxf_path)
     next_handle = next_dxf_handle_factory(lines)
     owner_handle = find_model_space_owner_handle(lines)
-    ensure_dxf_layers(
-        lines,
-        {
-            HATCH_MARK_LAYER: HATCH_MARK_ACI,
-            CIRCLE_MARK_LAYER: MARK_ORANGE_ACI,
-            PARTIAL_HATCH_MARK_LAYER: PARTIAL_HATCH_MARK_ACI,
-            PARTIAL_CIRCLE_MARK_LAYER: PARTIAL_CIRCLE_MARK_ACI,
-        },
-        next_handle,
-    )
+    layer_colors = {
+        HATCH_MARK_LAYER: HATCH_MARK_ACI,
+        CIRCLE_MARK_LAYER: MARK_ORANGE_ACI,
+        PARTIAL_HATCH_MARK_LAYER: PARTIAL_HATCH_MARK_ACI,
+        PARTIAL_CIRCLE_MARK_LAYER: PARTIAL_CIRCLE_MARK_ACI,
+    }
+    if cuts:
+        layer_colors[CUT_BOUNDARY_LAYER] = CUT_BOUNDARY_ACI
+    ensure_dxf_layers(lines, layer_colors, next_handle)
 
     entity_lines: list[str] = []
+    hatch_count = 0
     partial_count = 0
     full_count = 0
     for mark in marks:
@@ -3377,15 +3418,11 @@ def create_annotated_review_dxf(
             hatch_color = HATCH_MARK_ACI
             circle_layer = CIRCLE_MARK_LAYER
             circle_color = MARK_ORANGE_ACI
-        entity_lines.extend(
-            make_dxf_hatch(
-                mark["vertices"],
-                next_handle(),
-                owner_handle,
-                hatch_layer,
-                hatch_color,
-            )
-        )
+        cut = cuts.get(mark["parcel_index"])
+        parts = cut["parts"] if cut else [(mark["vertices"], [])]
+        for vertices, holes in parts:
+            entity_lines.extend(make_dxf_hatch(vertices, next_handle(), owner_handle, hatch_layer, hatch_color, holes=holes))
+        hatch_count += len(parts)
         entity_lines.extend(
             make_dxf_circle(
                 mark["label_point"],
@@ -3396,6 +3433,7 @@ def create_annotated_review_dxf(
                 circle_color,
             )
         )
+    entity_lines.extend(make_cut_boundary_entities(cuts, next_handle, owner_handle))
     insert_dxf_entities(lines, entity_lines)
     update_dxf_handseed(lines, max_dxf_handle(lines) + 1)
 
@@ -3412,7 +3450,7 @@ def create_annotated_review_dxf(
         "path": output_path,
         "mark_count": len(marks),
         "circle_count": len(marks),
-        "hatch_count": len(marks),
+        "hatch_count": hatch_count,
         "full_count": full_count,
         "partial_count": partial_count,
         "save_note": save_note,
@@ -3768,6 +3806,7 @@ def collect_status_map_marks(
     land_records: dict[str, dict] | None,
     *,
     components=None,
+    cuts=None,
 ) -> list[dict]:
     land_records = land_records or {}
     site_boundaries, parcels, label_to_indices = components or read_dxf_cadastral_components(dxf_path)
@@ -3804,12 +3843,13 @@ def collect_status_map_marks(
             seen_polygons.add(polygon_key)
             record_key = parcel_record_key(parcel_no, parcel_index)
             land_record = land_records.get(record_key) or land_records.get(parcel_no, {})
+            cut = cuts.get(parcel_index) if cuts else None
             marks.append(
                 {
                     "parcel_no": parcel_no,
                     "parcel_index": parcel_index,
                     "vertices": vertices,
-                    "included_area": included_area,
+                    "included_area": cut["area"] if cut else included_area,
                     "full_area": parcel.area,
                     "owner_type": land_record.get("owner_type", ""),
                     "land_category": land_record.get("land_category")
@@ -3828,6 +3868,7 @@ def create_status_map_dxf(
     land_records: dict[str, dict] | None,
     *,
     components=None,
+    cuts=None,
 ) -> dict:
     if theme == "owner":
         suffix = "소유자별현황도"
@@ -3842,7 +3883,8 @@ def create_status_map_dxf(
     else:
         raise ValueError(f"지원하지 않는 현황도 종류입니다: {theme}")
 
-    marks = collect_status_map_marks(dxf_path, land_records, components=components)
+    cuts = cuts or {}
+    marks = collect_status_map_marks(dxf_path, land_records, components=components, cuts=cuts)
     lines, encoding = read_text_lines_with_encoding(dxf_path)
     next_handle = next_dxf_handle_factory(lines)
     owner_handle = find_model_space_owner_handle(lines)
@@ -3853,23 +3895,23 @@ def create_status_map_dxf(
             STATUS_TABLE_LAYER: 7,
         }
     )
+    if cuts:
+        layer_colors[CUT_BOUNDARY_LAYER] = CUT_BOUNDARY_ACI
     ensure_dxf_layers(lines, layer_colors, next_handle)
 
     group_counts: Counter[str] = Counter()
     entity_lines: list[str] = []
+    hatch_count = 0
     for mark in marks:
         key = group_key(mark)
         layer_name, color = styles.get(key, styles["기타"])
         group_counts[key] += 1
-        entity_lines.extend(
-            make_dxf_hatch(
-                mark["vertices"],
-                next_handle(),
-                owner_handle,
-                layer_name,
-                color,
-            )
-        )
+        cut = cuts.get(mark["parcel_index"])
+        parts = cut["parts"] if cut else [(mark["vertices"], [])]
+        for vertices, holes in parts:
+            entity_lines.extend(make_dxf_hatch(vertices, next_handle(), owner_handle, layer_name, color, holes=holes))
+        hatch_count += len(parts)
+    entity_lines.extend(make_cut_boundary_entities(cuts, next_handle, owner_handle))
     summary = add_status_map_legend_and_table(
         entity_lines,
         marks,
@@ -3896,7 +3938,7 @@ def create_status_map_dxf(
         "path": output_path,
         "theme": theme,
         "mark_count": len(marks),
-        "hatch_count": len(marks),
+        "hatch_count": hatch_count,
         "group_counts": summary.get("group_counts") or dict(group_counts),
         "group_areas": summary.get("group_areas") or {},
         "total_area": summary.get("total_area", 0.0),
@@ -4005,7 +4047,7 @@ def create_default_workbook():
         6: ["국 유 지", None, "=E6", "=F6", "=SUM(E7:E7)", "=SUM(F7:F7)", None],
         7: [None, "국유지", "=E7", "=F7", f'=COUNTIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"국유지")', f'=SUMIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"국유지",\'{DETAIL_SHEET_NAME}\'!$H$4:$H$16)', None],
         8: ["시·도유지", None, "=E8", "=F8", "=SUM(E9:E9)", "=SUM(F9:F9)", None],
-        9: [None, "시유지", "=E9", "=F9", f'=COUNTIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"군유지")', f'=SUMIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"군유지",\'{DETAIL_SHEET_NAME}\'!$H$4:$H$16)', None],
+        9: [None, "공유지", "=E9", "=F9", "=0", "=0", None],
         10: ["사 유 지", None, "=E10", "=F10", "=SUM(E11:E13)", "=SUM(F11:F13)", None],
         11: [None, "개인", "=E11", "=F11", f'=COUNTIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"개인")', f'=SUMIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"개인",\'{DETAIL_SHEET_NAME}\'!$H$4:$H$16)', None],
         12: [None, "법인", "=E12", "=F12", f'=COUNTIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"법인")', f'=SUMIF(\'{DETAIL_SHEET_NAME}\'!$K$4:$K$16,"법인",\'{DETAIL_SHEET_NAME}\'!$H$4:$H$16)', None],
@@ -4346,6 +4388,7 @@ def save_new_workbook(
     wb, template_note = load_template_workbook(template_path)
     dxf_path = Path(settings["dxf_path"])
     components = settings.get("review_components")
+    cuts = settings.get("review_cuts")
     land_ledger_path = Path(settings["land_ledger_path"]) if settings.get("land_ledger_path") else None
     external_land_records, ledger_summary = load_land_ledger_records(land_ledger_path)
     vworld_summary = {"source": "", "record_count": 0}
@@ -4384,7 +4427,7 @@ def save_new_workbook(
     output_path = output_folder / output_name
     output_path, xlsx_save_note = save_workbook_with_permission_fallback(wb, output_path)
     dxf_result = create_annotated_review_dxf(
-        dxf_path, output_folder, output_path.name, "신규작성", components=components
+        dxf_path, output_folder, output_path.name, "신규작성", components=components, cuts=cuts
     )
     owner_status_dxf = create_status_map_dxf(
         dxf_path,
@@ -4393,6 +4436,7 @@ def save_new_workbook(
         "owner",
         external_land_records,
         components=components,
+        cuts=cuts,
     )
     land_category_status_dxf = create_status_map_dxf(
         dxf_path,
@@ -4401,6 +4445,7 @@ def save_new_workbook(
         "land_category",
         external_land_records,
         components=components,
+        cuts=cuts,
     )
     status_maps = {
         "owner": owner_status_dxf,

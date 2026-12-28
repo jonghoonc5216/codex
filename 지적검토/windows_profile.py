@@ -57,10 +57,10 @@ def forget_credentials():
         pass
 
 
-def register_launcher(executable):
+def register_launcher(executable, protocol):
     executable = Path(executable).resolve(strict=True)
     local_app_data = Path(os.environ["LOCALAPPDATA"])
-    folder = local_app_data / "SamAn" / "JijeokPC"
+    folder = local_app_data / "SamAn" / "JijeokPC" / f"v{protocol}"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "L-Jijeok-PC.exe"
     if executable != target and (not target.exists() or not filecmp.cmp(executable, target, shallow=False)):

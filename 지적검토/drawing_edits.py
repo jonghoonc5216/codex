@@ -82,6 +82,10 @@ def split_parcels(sites, parcels, selected):
         raise ValueError("구역계 또는 필지 경계가 복잡해 자를 수 없습니다. CAD에서 경계를 확인해주세요.") from error
 
 
+def polygon_rings(part):
+    return list(part.exterior.coords)[:-1], [list(hole.coords)[:-1] for hole in part.interiors]
+
+
 def export_cut_dxf(source: Path, destination: Path, cuts) -> None:
     try:
         source_document = ezdxf.readfile(source)
@@ -98,12 +102,13 @@ def export_cut_dxf(source: Path, destination: Path, cuts) -> None:
             hole_layer = layer + "_내부공제"
             for cut in cuts.values():
                 for part in cut[side]:
-                    exterior = model.add_lwpolyline(list(part.exterior.coords)[:-1], close=True, dxfattribs={"layer": layer})
+                    vertices, holes = polygon_rings(part)
+                    exterior = model.add_lwpolyline(vertices, close=True, dxfattribs={"layer": layer})
                     exterior.set_xdata("L_JIJEOK", [(1000, cut["label"][:80])])
-                    for hole in part.interiors:
+                    for hole in holes:
                         if not document.layers.has_entry(hole_layer):
                             document.layers.new(hole_layer, dxfattribs={"color": color})
-                        interior = model.add_lwpolyline(list(hole.coords)[:-1], close=True, dxfattribs={"layer": hole_layer})
+                        interior = model.add_lwpolyline(hole, close=True, dxfattribs={"layer": hole_layer})
                         interior.set_xdata("L_JIJEOK", [(1000, cut["label"][:80])])
         document.saveas(destination)
     except ezdxf.DXFError as error:
