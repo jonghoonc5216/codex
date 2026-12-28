@@ -70,13 +70,23 @@ def prepared_result(path, section):
 
     if section.get("reviewOnly"):
         raise ValueError(section["reviewOnly"])
+    standard = section.get("kind", "landscape")
+    allowed_symbols = set("①②③④⑤⑥⑦⑧㉮㉯㉰㉱")
+    if standard == "national":
+        allowed_symbols.add("①(조사)")
     coefficients = section["coefficients"]
     if not coefficients or any(
-        len(symbol) != 1 or symbol not in "①②③④⑤⑥⑦⑧㉮㉯㉰㉱" or
+        symbol not in allowed_symbols or
         not math.isfinite(value) or value < 0 for symbol, value in coefficients.items()
     ):
         raise ValueError("환산·보정계수의 적용값을 확인해 주세요.")
-    standard = section.get("kind", "landscape")
+    calculation = section.get("nationalCalculation") if standard == "national" else None
+    coefficient_inputs = calculation["inputs"] if calculation else []
+    coefficient_formulas = calculation["formulas"] if calculation else {}
+    for data in coefficient_formulas.values():
+        formula = data.get("expression")
+        if formula and not re.fullmatch(r"=(?:ROUND|MAX|MIN|IF|\$L\$[1-9]\d*|[0-9,. +*/^<>=()\-])+", formula):
+            raise ValueError("적용계수의 산식을 확인해 주세요.")
     rule = section.get("rule") if standard == "landscape" else None
     facility_area = section.get("facilityArea")
     ratio = section.get("ratio", 1)
@@ -94,6 +104,8 @@ def prepared_result(path, section):
             items.append(group)
             continue
         symbols = " ".join(s for s in row.get("factor", "") if s in "①②③④⑤⑥⑦⑧")
+        if "①(조사)" in coefficients and re.match(r"^1[.)](?:\d|\s)", label):
+            symbols = symbols.replace("①", "①(조사)")
         symbols = " ".join([symbols, *row.get("adjustments", [])]).strip()
         if values and (not symbols or any(symbol not in coefficients for symbol in symbols.split())):
             raise ValueError(f"{label}: 적용할 환산·보정계수를 확인해 주세요.")
@@ -113,6 +125,7 @@ def prepared_result(path, section):
         path, len(section["pages"]), [], [", ".join(map(str, section["pages"])) + "쪽"],
         notes, items, [], coefficients=coefficients, coefficient_pages=section["factorPages"],
         coefficient_standard=standard, coefficient_rule=rule, facility_area=facility_area, application_ratio=ratio,
+        coefficient_inputs=coefficient_inputs, coefficient_formulas=coefficient_formulas,
         workload_digits=1 if standard == "landscape" and section.get("rounding") == 1 else 2,
     )
 

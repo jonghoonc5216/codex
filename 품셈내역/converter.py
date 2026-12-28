@@ -94,6 +94,8 @@ class ExtractResult:
     coefficient_pages: list[int] = field(default_factory=list)
     coefficient_standard: str = "national"
     coefficient_rule: str | None = None
+    coefficient_inputs: list[dict] = field(default_factory=list)
+    coefficient_formulas: dict[str, dict] = field(default_factory=dict)
     facility_area: float | None = None
     application_ratio: float = 1.0
     workload_digits: int = 2
@@ -1892,9 +1894,15 @@ def add_coefficient_sheet(workbook, result):
     sheet = workbook.create_sheet(title)
     sheet.append(["기호", "적용값", "구분"])
     refs = {}
-    for symbol, value in result.coefficients.items():
-        sheet.append([symbol, value, "환산계수" if symbol in "①②③④⑤⑥⑦⑧" else "보정계수"])
-        refs[symbol] = f"{quote_sheet_ref(title)}$B${sheet.max_row}"
+    for row, (symbol, value) in enumerate(result.coefficients.items(), 2):
+        sheet.append([symbol, value, "환산계수" if symbol[0] in "①②③④⑤⑥⑦⑧" else "보정계수"])
+        refs[symbol] = f"{quote_sheet_ref(title)}$B${row}"
+        if data := result.coefficient_formulas.get(symbol):
+            sheet.cell(row, 4, data["description"]).data_type = "s"
+            sheet.cell(row, 4).alignment = Alignment(vertical="top", wrap_text=True)
+            sheet.row_dimensions[row].height = 46
+            if formula := data.get("expression"):
+                sheet.cell(row, 2).value = formula
         if result.coefficient_rule == "area" and symbol == "①":
             sheet.cell(sheet.max_row, 2).value = "=ROUND(($L$2/$L$3)^IF($L$2<=$L$3,$L$4,$L$5),1)"
         if result.coefficient_rule == "bf" and symbol == "㉯":
@@ -1914,6 +1922,18 @@ def add_coefficient_sheet(workbook, result):
         sheet["L7"] = result.application_ratio
         sheet["L7"].number_format = "0.##%"
         sheet.column_dimensions["K"].width = 24
+        sheet.column_dimensions["L"].width = 16
+    if result.coefficient_formulas:
+        sheet["D1"] = "적용 산식"
+        sheet.column_dimensions["D"].width = 52
+    if result.coefficient_inputs:
+        sheet["K1"] = "산식 입력 기준"
+        sheet["L1"] = "적용값"
+        for row, data in enumerate(result.coefficient_inputs, 2):
+            sheet.cell(row, 11, data["label"]).data_type = "s"
+            value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34" if data["projectArea"] else data["value"]
+            sheet.cell(row, 12, value)
+        sheet.column_dimensions["K"].width = 36
         sheet.column_dimensions["L"].width = 16
     sheet.append([])
     sheet.append(["원본", "조경설계 표준품셈" if landscape else "국토계획 표준품셈"])

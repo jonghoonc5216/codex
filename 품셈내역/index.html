@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=factors1">
-  <script type="module" src="./app.mjs?v=factors1"></script>
+  <link rel="stylesheet" href="./style.css?v=national1">
+  <script type="module" src="./app.mjs?v=national1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -64,6 +64,10 @@
                   <div id="coefficient-inputs"></div>
                 </div>
                 <label id="alternate-grade" class="check" hidden><input id="use-alternate" type="checkbox"> 원본의 괄호 안 기술사 기준 적용</label>
+                <div class="applied-formulas" id="applied-formula-panel" hidden>
+                  <h3>적용 산식</h3>
+                  <ul id="applied-formulas"></ul>
+                </div>
                 <p id="coefficient-help" class="subtle"></p>
               </section>
               <section class="sheet coefficient-reference" id="coefficient-reference">

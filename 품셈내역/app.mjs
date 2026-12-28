@@ -1,5 +1,6 @@
 import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
 import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor } from './workload-rules.mjs?v=factors1';
+import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -36,7 +37,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=factors1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=national1', import.meta.url));
   return worker;
 }
 
@@ -357,6 +358,23 @@ function addFactorField(label, key, control) {
 function refreshFactorOutputs() {
   const area = numeric(input('project_area').value.replace(/\s*(?:㎡|m²|m2)$/i,''));
   el('linked-area').value = area == null ? '–' : numberFormat.format(area);
+  if (discipline === 'national' && selected?.factors && !selected.reviewOnly) {
+    const plan = nationalPlan(selected,catalog.pdfHash,factorSettings(discipline,selected).values,area);
+    for (const {symbol,value,manual} of plan.results) {
+      if (manual) continue;
+      const output = el('coefficient-inputs').querySelector('output[data-coefficient="' + symbol + '"]');
+      if (output) output.value = value == null ? '–' : numberFormat.format(value);
+    }
+    const formulas = el('applied-formulas');
+    formulas.replaceChildren(...plan.results.map(result=>{
+      const line = document.createElement('li');
+      const name = document.createElement('strong');
+      name.textContent = result.label + ' ';
+      line.append(name,result.description || plan.labels.get(result.missing) + ' 선택 후 표시');
+      return line;
+    }));
+    return;
+  }
   if (!selected?.rule) return;
   const states = factorSettings(discipline,selected).values;
   const design = designAreaFactor(area);
@@ -380,6 +398,8 @@ function renderReferences(entry) {
   const content = el('coefficient-pages');
   const pages = entry?.reference ?? [];
   el('coefficient-reference').hidden = !pages.length;
+  panel.querySelector('summary').textContent = '환산·보정계수 원본 기준' +
+    (pages.length ? ' · PDF ' + pages.map(({page})=>page).join(', ') + '쪽' : '');
   panel.open = false;
   content.replaceChildren();
   const hash = catalog.pdfHash;
@@ -424,7 +444,9 @@ function renderReferences(entry) {
 
 function renderCoefficients() {
   const entry = selected;
+  el('workload-factors').dataset.standard = discipline;
   el('coefficient-inputs').replaceChildren();
+  el('applied-formula-panel').hidden = true;
   el('factor-title').textContent = entry?.title ?? '';
   const settings = entry ? factorSettings(discipline,entry) : {values:{},useAlternative:false};
   const output = (label,key,value = '–') => {
@@ -432,29 +454,29 @@ function renderCoefficients() {
     element.value = value;
     addFactorField(label,key,element);
   };
-  const number = (label,key,value = '') => {
+  const number = (label,key,value = '',integer = false) => {
     const field = document.createElement('input');
-    field.inputMode = 'decimal';
+    field.inputMode = integer ? 'numeric' : 'decimal';
     field.value = settings.values[key] ?? value;
     field.oninput = () => {
-      if (key === 'facilityArea') applyGrouping(field);
+      if (key === 'facilityArea' || discipline === 'national') applyGrouping(field);
       settings.values[key] = field.value;
       field.removeAttribute('aria-invalid');
       refreshFactorOutputs();
     };
     addFactorField(label,key,field);
   };
-  const select = (label,key,choices) => {
+  const select = (label,key,choices,initial = '') => {
     const field = document.createElement('select');
     field.add(new Option('선택',''));
     for (const [value,description] of choices) field.add(new Option(description,value));
-    field.value = settings.values[key] ?? '';
+    field.value = settings.values[key] ?? initial;
     field.onchange = () => {
       settings.values[key] = field.value;
-      if (key === 'site') {
-        delete settings.values.difficulty;
+      if (key === 'site' || discipline === 'national') {
+        if (key === 'site') delete settings.values.difficulty;
         renderCoefficients();
-        el('coefficient-inputs').querySelector('[data-coefficient="site"]')?.focus({preventScroll:true});
+        el('coefficient-inputs').querySelector('[data-coefficient="' + key + '"]')?.focus({preventScroll:true});
       } else {
         field.removeAttribute('aria-invalid');
         refreshFactorOutputs();
@@ -482,6 +504,17 @@ function renderCoefficients() {
     select('업무 난이도 ㉮','difficulty',difficultyOptions(bfDifficulty));
     output('난이도 보정계수 ㉮','difficultyFactor');
     guidance = '공원시설 면적은 단위공원 한 곳의 시설면적입니다.';
+  } else if (discipline === 'national' && entry?.factors) {
+    const plan = nationalPlan(entry,catalog.pdfHash,settings.values,numeric(input('project_area').value));
+    for (const control of plan.controls) {
+      if (control.choices) select(control.label,control.key,control.choices,control.value);
+      else number(control.label,control.key,'',control.integer);
+    }
+    for (const result of plan.results) {
+      if (!result.manual) output(result.label,result.symbol);
+    }
+    el('applied-formula-panel').hidden = false;
+    if (plan.reviewed) guidance = plan.guidance;
   } else if (entry?.factors) {
     for (const {symbol,label,default:value} of entry.factors) {
       if (value == null) number(label + ' ' + symbol,symbol);
@@ -519,6 +552,7 @@ function sectionFor(item, projectArea) {
   const values = settings.values;
   const coefficients = {};
   let facilityArea;
+  let nationalCalculation;
   if (entry.rule === 'area') {
     const {factor} = designAreaFactor(projectArea);
     const site = siteTypes[values.site];
@@ -534,6 +568,15 @@ function sectionFor(item, projectArea) {
     if (areaFactor == null) throw calculationError(item,'facilityArea','공원시설 면적');
     if (!difficulty) throw calculationError(item,'difficulty','업무 난이도');
     Object.assign(coefficients,{'①':1,'㉮':difficulty.factor,'㉯':areaFactor});
+  } else if (kind === 'national') {
+    const plan = nationalPlan(entry,catalogHashes.get(kind),values,projectArea);
+    for (const result of plan.results) {
+      if (result.value == null) {
+        throw calculationError(item,result.missing ?? result.symbol,plan.labels.get(result.missing) ?? result.label);
+      }
+      coefficients[result.symbol] = result.value;
+    }
+    nationalCalculation = nationalWorksheet(plan);
   } else {
     for (const {symbol,default:value} of entry.factors) {
       const coefficient = value ?? numeric(values[symbol]);
@@ -545,7 +588,7 @@ function sectionFor(item, projectArea) {
   if (percentage == null) throw calculationError(item,'ratio','적용비율');
   return {title:entry.title,kind,rule:entry.rule,rows:entry.rows,notes:entry.notes ?? [],
     pages:entry.pages,factorPages:entry.factorPages,coefficients,ratio:percentage / 100,
-    rounding:entry.rounding,facilityArea,useAlternative:settings.useAlternative};
+    rounding:entry.rounding,facilityArea,nationalCalculation,useAlternative:settings.useAlternative};
 }
 
 function applyGrouping(field) {
