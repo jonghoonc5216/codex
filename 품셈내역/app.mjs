@@ -14,8 +14,10 @@ const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10})
 const maxPdf = 50 * 1024 * 1024;
 let files = [], template, worker, timer, resultURL, busy = false;
 let initializing = true;
-let manual, manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
+let manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
 let discipline = 'landscape', catalogPending = false, landscapeRevision, downloadCatalogURL;
+const included = [];
+const coefficientSettings = new Map();
 const standards = {
   landscape: {name:'조경설계 표준품셈', pdf:'standard.pdf', data:'landscape-catalog.json'},
   national: {name:'국토계획 표준품셈', pdf:'national-standard.pdf', data:'national-catalog.json'},
@@ -23,6 +25,7 @@ const standards = {
 const standardButtons = [...document.querySelectorAll('[data-standard]')];
 const sharedCatalogs = new Map();
 const catalogSearch = text => text.normalize('NFKC').replace(/[^a-z0-9가-힣]/gi, '').toLowerCase();
+const entryKey = (kind, entry) => JSON.stringify([kind, entry.code ?? entry.chapter, entry.title]);
 
 function catalogError(message = '') {
   el('catalog-error').textContent = message;
@@ -30,7 +33,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=standards1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=ordered1', import.meta.url));
   return worker;
 }
 
@@ -58,6 +61,7 @@ function showCatalog() {
   let chapter;
   const nodes = [];
   for (const entry of entries) {
+    const key = entryKey(discipline, entry);
     if (discipline === 'national' && entry.chapter !== chapter) {
       chapter = entry.chapter;
       const heading = document.createElement('p');
@@ -74,16 +78,50 @@ function showCatalog() {
       cell.textContent = text;
       button.append(cell);
     }
-    button.onclick = () => {
-      selected = entry;
-      el('manual-mode').open = false;
-      for (const item of list.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item === button));
-      showPreview();
+    button.onclick = () => selectPreview(entry);
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.setAttribute('aria-label', entry.title + ' 엑셀에 포함');
+    check.checked = included.some(item => item.key === key);
+    check.disabled = Boolean(entry.reviewOnly);
+    const label = document.createElement('label');
+    label.className = 'catalog-include';
+    label.title = entry.reviewOnly ?? '엑셀에 포함';
+    label.append(check);
+    const row = document.createElement('div');
+    row.className = 'catalog-option';
+    row.dataset.catalogKey = key;
+    row.append(label, button);
+    check.onchange = () => {
+      const index = included.findIndex(item => item.key === key);
+      if (check.checked && index < 0) {
+        included.push({key, kind:discipline, entry});
+        selectPreview(entry);
+      } else if (!check.checked && index >= 0) {
+        included.splice(index, 1);
+      }
+      renderIncluded();
     };
-    nodes.push(button);
+    nodes.push(row);
   }
   list.replaceChildren(...nodes);
   el('catalog-empty').hidden = entries.length > 0;
+}
+
+function selectPreview(entry) {
+  selected = entry;
+  el('manual-mode').open = false;
+  const key = entryKey(discipline, entry);
+  for (const row of el('catalog-list').querySelectorAll('.catalog-option')) {
+    row.querySelector('button').setAttribute('aria-pressed', String(row.dataset.catalogKey === key));
+  }
+  showPreview();
+}
+
+async function previewIncluded(item) {
+  if (busy || catalogPending) return;
+  if (item.kind !== discipline) await loadCatalog(item.kind);
+  if (item.kind === discipline) selectPreview(item.entry);
 }
 
 function showPreview() {
@@ -132,7 +170,6 @@ function setManual(key, result, file) {
   discipline = key;
   const source = standards[key];
   const local = Boolean(file);
-  manual = file;
   catalog = result;
   manualURL = local ? URL.createObjectURL(file) : new URL(source.pdf, import.meta.url).href;
   const national = key === 'national';
@@ -160,9 +197,18 @@ function setManual(key, result, file) {
   }
   el('manual-name').textContent = local ? file.name : [result.published,source.name].filter(Boolean).join(' ');
   el('manual-meta').textContent = (local ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
-  selected = (!changed && result.entries.find(entry => entry.title === selected?.title)) || result.entries[0];
+  const entries = new Map(result.entries.map(entry => [entryKey(key, entry), entry]));
+  for (let i = included.length - 1; i >= 0; i--) {
+    const item = included[i];
+    if (item.kind !== key) continue;
+    const updated = entries.get(item.key);
+    if (updated && !updated.reviewOnly) item.entry = updated;
+    else included.splice(i, 1);
+  }
+  selected = (!changed && selected && entries.get(entryKey(key, selected))) || result.entries[0];
   showCatalog();
   showPreview();
+  renderIncluded();
   el('catalog-list').scrollTop = 0;
 }
 
@@ -312,21 +358,33 @@ function nationalSelection() {
 
 function updateFactorMode() {
   const national = Boolean(nationalSelection());
-  el('landscape-factors').hidden = el('landscape-factors').disabled = national;
+  const includesLandscape = included.some(item => item.kind === 'landscape');
+  const landscape = includesLandscape || (!national && (!included.length || el('manual-mode').open));
+  el('workload-factors').hidden = !landscape && !national;
+  el('landscape-factors').hidden = el('landscape-factors').disabled = !landscape;
+  el('landscape-factor-title').hidden = !national;
   el('national-factors').hidden = el('national-factors').disabled = !national;
+  el('catalog-order').hidden = el('manual-mode').open;
   updateAvailability();
 }
 
 function renderCoefficients() {
   const entry = discipline === 'national' ? selected : null;
+  const key = entry && entryKey(discipline, entry);
+  const settings = coefficientSettings.get(key) ?? {values:{}, useAlternative:false};
+  el('national-factor-title').textContent = entry?.title ?? '';
   el('coefficient-inputs').replaceChildren(...(entry?.reviewOnly ? [] : entry?.factors ?? []).map(({symbol,label,default:value}) => {
     const field = document.createElement('label');
     field.textContent = label + ' ' + symbol;
     const control = document.createElement('input');
     control.inputMode = 'decimal';
-    control.required = true;
     control.dataset.coefficient = symbol;
-    control.value = value ?? '';
+    control.value = settings.values[symbol] ?? value ?? '';
+    control.oninput = () => {
+      settings.values[symbol] = control.value;
+      coefficientSettings.set(key, settings);
+      control.removeAttribute('aria-invalid');
+    };
     field.append(control);
     return field;
   }));
@@ -342,22 +400,29 @@ function renderCoefficients() {
   el('coefficient-help').textContent = entry?.reviewOnly ??
     '원본 기준에 따라 적용값을 입력합니다. 업무별 예외는 엑셀의 국토 적용계수 시트에서 조정합니다.';
   el('alternate-grade').hidden = entry?.reviewOnly || !entry?.rows.some(row => row.alternative != null);
-  el('use-alternate').checked = false;
+  el('use-alternate').checked = settings.useAlternative;
+  el('use-alternate').onchange = event => {
+    settings.useAlternative = event.target.checked;
+    coefficientSettings.set(key, settings);
+  };
   updateFactorMode();
 }
 
-function nationalCoefficients() {
+function nationalSection(item) {
   const coefficients = {};
-  for (const field of el('coefficient-inputs').querySelectorAll('input')) {
-    const text = field.value.trim();
+  const settings = coefficientSettings.get(item.key);
+  for (const {symbol, default:defaultValue} of item.entry.factors) {
+    const text = String(settings?.values[symbol] ?? defaultValue ?? '').trim();
     const value = Number(text);
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(value)) {
-      field.focus();
-      throw new Error(field.dataset.coefficient + ' 계수의 적용값을 확인해 주세요.');
+      const error = new Error(item.entry.title + '의 ' + symbol + ' 계수 적용값을 확인해 주세요.');
+      error.item = item;
+      error.symbol = symbol;
+      throw error;
     }
-    coefficients[field.dataset.coefficient] = value;
+    coefficients[symbol] = value;
   }
-  return coefficients;
+  return {...item.entry, kind:'national', coefficients, useAlternative:Boolean(settings?.useAlternative)};
 }
 
 el('manual-mode').addEventListener('toggle',updateFactorMode);
@@ -407,6 +472,63 @@ const icons = {
   down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   remove: '<path d="m18 6-12 12M6 6l12 12"/>',
 };
+function orderTools(name, index, length, removeTitle, change) {
+  const controls = document.createElement('div');
+  controls.className = 'file-tools';
+  for (const [kind, title, offset, disabled] of [
+    ['up', '위로 이동', -1, index === 0],
+    ['down', '아래로 이동', 1, index === length - 1],
+    ['remove', removeTitle, 0, false],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = disabled;
+    button.title = title;
+    button.setAttribute('aria-label', name + ' ' + title);
+    button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[kind] + '</svg>';
+    button.onclick = () => change(offset);
+    controls.append(button);
+  }
+  return controls;
+}
+
+function renderIncluded() {
+  const list = el('included-list');
+  el('included-count').textContent = included.length;
+  el('clear-included').disabled = !included.length;
+  el('included-empty').hidden = Boolean(included.length);
+  list.replaceChildren(...included.map((item,i) => {
+    const row = document.createElement('li');
+    const index = document.createElement('span');
+    index.textContent = String(i + 1).padStart(2, '0');
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'included-name quiet';
+    name.textContent = item.entry.title;
+    name.onclick = () => previewIncluded(item);
+    const controls = orderTools(item.entry.title, i, included.length, '목록에서 제외', offset => {
+      if (offset) [included[i], included[i + offset]] = [included[i + offset], included[i]];
+      else included.splice(i, 1);
+      renderIncluded();
+      const next = list.children[Math.min(i + offset, included.length - 1)];
+      (next?.querySelector('.included-name') ?? el('catalog-heading')).focus();
+    });
+    row.append(index,name,controls);
+    return row;
+  }));
+  const checked = new Set(included.map(item => item.key));
+  for (const row of el('catalog-list').querySelectorAll('.catalog-option')) {
+    row.querySelector('input').checked = checked.has(row.dataset.catalogKey);
+  }
+  updateFactorMode();
+}
+
+el('clear-included').onclick = () => {
+  included.length = 0;
+  renderIncluded();
+  el('catalog-heading').focus();
+};
+
 function renderFiles() {
   el('file-count').textContent = files.length;
   el('clear-files').disabled = !files.length;
@@ -417,26 +539,13 @@ function renderFiles() {
     const name = document.createElement('span');
     name.className = 'file-name';
     name.textContent = name.title = file.name;
-    const controls = document.createElement('div');
-    controls.className = 'file-tools';
-    for (const [kind,title,disabled,perform] of [
-      ['up','위로 이동',i === 0,() => [files[i - 1],files[i]] = [files[i],files[i - 1]]],
-      ['down','아래로 이동',i === files.length - 1,() => [files[i + 1],files[i]] = [files[i],files[i + 1]]],
-      ['remove','PDF 제거',false,() => files.splice(i,1)],
-    ]) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.disabled = disabled;
-      button.title = title;
-      button.setAttribute('aria-label', file.name + ' ' + title);
-      button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[kind] + '</svg>';
-      button.onclick = () => {
-        perform(); renderFiles();
-        const row = [...el('files').children].find(element => element.children[1].title === file.name);
-        (row?.querySelector('button:not(:disabled)') ?? el('add-files')).focus();
-      };
-      controls.append(button);
-    }
+    const controls = orderTools(file.name, i, files.length, 'PDF 제거', offset => {
+      if (offset) [files[i], files[i + offset]] = [files[i + offset], files[i]];
+      else files.splice(i,1);
+      renderFiles();
+      const next = el('files').children[Math.min(i + offset, files.length - 1)];
+      (next?.querySelector('button:not(:disabled)') ?? el('add-files')).focus();
+    });
     row.append(index,name,controls);
     return row;
   }));
@@ -478,6 +587,7 @@ function setTemplate(file, saved) {
     ? '이 브라우저에 저장됨'
     : '양식을 저장하지 못했습니다. 현재 탭에서 사용할 수 있습니다.';
   el('template-storage').hidden = false;
+  el('template-help').hidden = true;
 }
 
 function templateError(message = '') {
@@ -552,7 +662,7 @@ function options(national) {
 }
 
 function updateAvailability() {
-  el('convert').disabled = busy || initializing || catalogPending || Boolean(nationalSelection()?.reviewOnly);
+  el('convert').disabled = busy || initializing || catalogPending;
   for (const button of standardButtons) button.disabled = busy || initializing || catalogPending;
   el('choose-manual').disabled = initializing || catalogPending;
   el('reset-manual').disabled = catalogPending;
@@ -574,21 +684,26 @@ el('cancel').onclick = () => {
   if (!selected) el('preview-meta').textContent = '선택된 품셈 항목 없음';
   running(false); status('변환 취소됨',0); el('convert').focus();
 };
-form.onsubmit = ev => {
+form.onsubmit = async ev => {
   ev.preventDefault();
   if (busy || initializing || catalogPending) return;
   showError();
   try {
     const useFiles = el('manual-mode').open;
     if (useFiles && !files.length) throw new Error('변환할 PDF를 추가해 주세요.');
-    if (!useFiles && !selected) throw new Error('품셈 목차에서 변환할 항목을 선택해 주세요.');
-    if (!template) throw new Error('웹용 엑셀 양식 ZIP을 선택해 주세요.');
-    const national = nationalSelection();
-    if (national?.reviewOnly) throw new Error(national.reviewOnly);
-    const settings = options(national);
-    const sections = useFiles ? [] : [national
-      ? {...national, kind:'national', coefficients:nationalCoefficients(), useAlternative:el('use-alternate').checked}
-      : {title:selected.title, pages:selected.pages, source:selected.source}];
+    if (!useFiles && !included.length) {
+      el('catalog-heading').focus();
+      throw new Error('품셈 목차에서 엑셀에 포함할 항목을 체크해 주세요.');
+    }
+    if (!template) {
+      el('choose-template').focus();
+      throw new Error('엑셀 내보내기에서 기존 회사 양식 ZIP을 선택해 주세요.');
+    }
+    const sections = useFiles ? [] : included.map(item => item.kind === 'national'
+      ? nationalSection(item)
+      : {title:item.entry.title, pages:item.entry.pages, source:item.entry.source});
+    const nationalOnly = sections.length > 0 && sections.every(section => section.kind === 'national');
+    const settings = options(nationalOnly);
     const start = Date.now();
     el('elapsed').textContent = '00:00';
     running(true);
@@ -619,10 +734,17 @@ form.onsubmit = ev => {
       status('변환 완료',100);
       el('complete').showModal();
     };
-    const source = !useFiles && !national && !selected.source ? manual : null;
+    const source = sections.some(section => section.kind !== 'national' && !section.source) ? landscapeRevision?.file : null;
     worker.postMessage({files:useFiles ? files : [], template, options:settings, sections, manual:source});
   } catch (error) {
-    running(false); status('입력 확인 필요',0); showError(error.message);
+    running(false); status('입력 확인 필요',0);
+    if (error.item) {
+      await previewIncluded(error.item);
+      const field = el('coefficient-inputs').querySelector(`[data-coefficient="${error.symbol}"]`);
+      field?.setAttribute('aria-invalid','true');
+      field?.focus();
+    }
+    showError(error.message);
   }
 };
 updateAvailability();

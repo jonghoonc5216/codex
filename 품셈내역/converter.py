@@ -1947,8 +1947,8 @@ def build_workbook(
     construction_cost: str | None = None,
     progress_file: Path | None = None,
     progress=None,
-    source_pages: dict[str, list[int]] | None = None,
-    source_results: dict[str, ExtractResult] | None = None,
+    source_pages: dict[Path | str, list[int]] | None = None,
+    source_results: dict[Path | str, ExtractResult] | None = None,
 ) -> list[ExtractResult]:
     def report(percent, message):
         if progress is not None:
@@ -1957,13 +1957,15 @@ def build_workbook(
             write_progress(progress_file, percent, message)
 
     pdf_paths = [Path(path) for path in pdf_paths]
+    source_pages = source_pages or {}
+    source_results = source_results or {}
     report(2, "변환 준비 중")
     if not pdf_paths:
         raise ValueError("변환할 PDF 파일을 선택해야 합니다.")
     if not template_path.exists():
         raise FileNotFoundError(f"템플릿 엑셀 파일이 없습니다: {template_path}")
     for pdf_path in pdf_paths:
-        if not pdf_path.exists() and (not source_results or pdf_path.name not in source_results):
+        if not pdf_path.exists() and pdf_path not in source_results and pdf_path.name not in source_results:
             raise FileNotFoundError(f"PDF 파일이 없습니다: {pdf_path}")
 
     workbook = openpyxl.load_workbook(template_path)
@@ -1982,13 +1984,13 @@ def build_workbook(
     summary_sources: list[dict[str, str]] = []
     pdf_count = len(pdf_paths)
     for pdf_index, pdf_path in enumerate(pdf_paths):
-        result = source_results.get(pdf_path.name) if source_results else None
+        result = source_results.get(pdf_path, source_results.get(pdf_path.name))
         report(
             8 + round((pdf_index / pdf_count) * 62),
             f"{'기준인원수 반영 중' if result else 'PDF 분석 중'} ({pdf_index + 1}/{pdf_count}): {pdf_path.name}",
         )
         if result is None:
-            pages = source_pages.get(pdf_path.name) if source_pages else None
+            pages = source_pages.get(pdf_path, source_pages.get(pdf_path.name))
             result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)
         results.append(result)
         display_title = strip_leading_pdf_number(pdf_path.stem)

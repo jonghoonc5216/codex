@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=standards1">
-  <script type="module" src="./app.mjs?v=standards1"></script>
+  <link rel="stylesheet" href="./style.css?v=ordered1">
+  <script type="module" src="./app.mjs?v=ordered1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -49,10 +49,18 @@
             <p id="catalog-error" role="alert" hidden></p>
           </section>
           <section class="sheet catalog-panel">
-            <h2>품셈 목차</h2>
+            <h2 id="catalog-heading" tabindex="-1">품셈 목차</h2>
             <label id="catalog-search" hidden>국토계획 목차 검색<input id="catalog-query" type="search" placeholder="예: 12-6, 실시계획인가"></label>
             <nav id="catalog-list" aria-label="품셈 목차"></nav>
             <p id="catalog-empty" class="subtle" hidden>검색 결과가 없습니다.</p>
+          </section>
+          <section class="sheet catalog-panel" id="catalog-order">
+            <div class="section-head">
+              <h2>엑셀에 포함할 항목 <span class="count" id="included-count" role="status">0</span></h2>
+              <button type="button" id="clear-included" class="quiet" disabled>선택 해제</button>
+            </div>
+            <p id="included-empty" class="subtle">품셈 목차에서 항목을 체크하세요.</p>
+            <ol class="files" id="included-list" aria-label="품셈 엑셀 작성 순서"></ol>
           </section>
           <details class="sheet catalog-panel" id="manual-mode">
             <summary>개별 PDF 변환</summary>
@@ -72,10 +80,11 @@
               <input id="template-input" type="file" accept=".zip,application/zip" hidden>
               <button type="button" id="choose-template" disabled>양식 ZIP 선택</button>
               <div aria-live="polite">
-                <span id="template-name">선택된 양식 없음</span>
+                <span id="template-name">회사 양식 ZIP 필요</span>
                 <p id="template-storage" class="subtle" hidden></p>
               </div>
             </div>
+            <p id="template-help" class="subtle">기존 v1.3.0 회사 양식 ZIP을 선택하면 갑지·총괄·금액·작업량 시트가 포함됩니다.</p>
             <p id="template-error" role="alert" hidden></p>
             <label>저장명칭<input name="output" value="(주)삼안 국토개발본부 용역내역서" maxlength="120" required></label>
           </section>
@@ -111,9 +120,10 @@
               <label>과업기간 (개월)<input name="project_period" type="number" min="0" max="1200" step="1"></label>
             </div>
           </section>
-          <section>
+          <section id="workload-factors">
             <h2>작업량 보정</h2>
             <fieldset id="landscape-factors" class="fields factor">
+              <legend id="landscape-factor-title" hidden>조경설계 공통</legend>
               <label class="accent">대상면적 (㎡)<input name="area" value="10,000" inputmode="decimal" required></label>
               <label class="accent">기준면적 (㎡)<input name="base_area" value="100,000" inputmode="decimal" required></label>
               <label>승수<input name="exponent" type="number" value="0.6" step="any" required></label>
@@ -124,6 +134,7 @@
               <label>적용 보정계수<output id="applied-factor">0.25</output></label>
             </fieldset>
             <fieldset id="national-factors" hidden disabled>
+              <legend id="national-factor-title"></legend>
               <div id="coefficient-links" class="source-actions"></div>
               <p id="coefficient-help" class="subtle"></p>
               <div id="coefficient-inputs" class="fields factor"></div>

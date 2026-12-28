@@ -128,11 +128,11 @@ def convert(payload, progress):
                 path = subfolder / name
                 paths.append(path)
                 if national or section.get("source"):
-                    source_results[name] = prepared_result(path, section)
+                    source_results[path] = prepared_result(path, section)
                 else:
                     subfolder.mkdir()
                     shutil.copyfile("/manual.pdf", path)
-                    source_pages[name] = section["pages"]
+                    source_pages[path] = section["pages"]
             for index, name in enumerate(names):
                 if name in ("", ".", "..") or "/" in name or "\\" in name or not name.lower().endswith(".pdf"):
                     raise ValueError("PDF 파일명을 확인해 주세요.")
