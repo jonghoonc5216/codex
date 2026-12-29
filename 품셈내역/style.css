@@ -12,8 +12,10 @@ h1{font-size:1.25rem}
 .count{margin-left:5px;padding:2px 6px;border-radius:4px;background:#e9f1e4;color:var(--green);font-variant-numeric:tabular-nums}
 main{padding-block:12px}
 fieldset{min-width:0;margin:0;padding:0;border:0}
-.layout{display:grid;grid-template-columns:clamp(225px,18.5%,300px) minmax(0,1fr);gap:14px;align-items:start}
+.layout{display:grid;grid-template-columns:clamp(225px,18.5%,300px) minmax(0,1fr);gap:14px;align-items:stretch}
 .stack{min-width:0;display:grid;gap:12px}
+.layout>aside{display:flex;flex-direction:column}
+#contents-panel{display:flex;flex-direction:column;flex:1;min-height:0}
 .top-settings,.bottom-settings{display:grid;gap:12px;min-width:0}
 .top-settings{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .top-settings .catalog-panel{padding-block:12px}
@@ -21,7 +23,10 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .top-settings label{gap:3px;font-size:.75rem}
 .top-settings :is(input,output){min-height:31px;padding:4px 7px}
 .factor-stack{min-width:0;display:grid;gap:8px}
-.bottom-settings{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+.bottom-settings{grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch}
+.bottom-settings>.sheet{padding-inline:12px}
+.bottom-settings h2{font-size:1rem;word-break:keep-all}
+.bottom-settings :is(select,.rate-actions button){min-height:34px}
 .rate-actions{display:grid;gap:5px}
 .rate-actions button{min-height:31px;padding:4px 8px;font-size:.8rem}
 #rate-editor{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
@@ -47,7 +52,7 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .catalog-include{display:grid;place-items:center;cursor:pointer}
 .catalog-include input{width:17px;height:17px;min-height:0;accent-color:var(--green)}
 #catalog-list .catalog-option:has(input:checked) button{border-color:#a5bea2}
-#catalog-list.national{max-height:48vh;overflow:auto;margin-top:10px;padding:1px 5px 1px 1px}
+#catalog-list.national{flex:1;contain:size;min-height:220px;align-content:start;overflow:auto;margin-top:10px;padding:1px 5px 1px 1px}
 .catalog-chapter{font-size:.8rem;color:var(--muted);margin:6px 0 1px}
 #catalog-list button{width:100%;grid-template-columns:2.1rem minmax(0,1fr) auto;justify-items:start;gap:4px;min-height:32px;padding:4px 6px;text-align:left;font-size:.8rem;word-break:keep-all;overflow-wrap:anywhere;background:var(--input)}
 #catalog-list button span:first-child{white-space:nowrap;font-size:.77rem}
@@ -147,8 +152,29 @@ dialog details{margin-top:12px;color:var(--muted)}
 dialog ul{max-height:150px;overflow:auto;padding-left:24px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media(max-width:1080px){.project,.factor,.bottom-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:850px){.layout{grid-template-columns:1fr;gap:12px}.frame{width:calc(100% - 28px)}.table-view{max-height:390px}.actions{position:static}}
+#indemnity-dialog{width:min(680px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#indemnity-subjects{max-height:180px;overflow:auto;margin-bottom:12px}
+#indemnity-subjects label{grid-template-columns:minmax(0,1fr) minmax(100px,30%);align-items:center}
+#indemnity-project-fields,#indemnity-rate-extras{grid-template-columns:repeat(2,minmax(0,1fr))}
+#indemnity-rate-extras{margin-top:12px}
+.indemnity-rate-table{overflow:auto;border:1px solid var(--line);border-radius:6px}
+.indemnity-rate-table table{border-spacing:0;width:100%;min-width:430px;text-align:center}
+.indemnity-rate-table :is(td,th){padding:5px;border-bottom:1px solid var(--line)}
+.indemnity-rate-table thead{background:#e8f0e4;color:var(--green)}
+.indemnity-rate-table tbody th{white-space:nowrap;text-align:left;font-size:.8rem}
+.indemnity-rate-table input{min-height:32px}
+.indemnity-rate-actions{flex-wrap:wrap}
+@media(max-width:1180px){.bottom-settings{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1080px){.project,.factor{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.layout{grid-template-columns:1fr;gap:12px}.frame{width:calc(100% - 28px)}.table-view{max-height:390px}.actions{position:static}#catalog-list.national{contain:none;flex:none;min-height:0;max-height:clamp(320px,58vh,530px)}}
 @media(max-width:640px){.top-settings,.bottom-settings{grid-template-columns:1fr}}
-@media(max-width:480px){.table-view tbody th{width:132px;min-width:132px;max-width:132px}.table-view #applied-heading{text-align:right}}
+@media(max-width:480px){
+  .table-view tbody th{width:132px;min-width:132px;max-width:132px}
+  .table-view #applied-heading{text-align:right}
+  .indemnity-rate-table table{min-width:0;table-layout:fixed}
+  .indemnity-rate-table thead tr:first-child th:first-child{width:34%}
+  .indemnity-rate-table :is(td,th){padding:4px 2px}
+  .indemnity-rate-table tbody th{white-space:normal;word-break:keep-all;font-size:.75rem}
+  .indemnity-rate-table input{padding-inline:3px;font-size:.75rem}
+}
 @media(max-width:480px){.sheet{padding-inline:14px}.rate-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.rate-actions button{padding-inline:4px;word-break:keep-all}.actions{flex-wrap:wrap;justify-content:flex-end}.feedback{flex-basis:100%}}

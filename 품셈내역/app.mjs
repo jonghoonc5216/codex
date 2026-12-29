@@ -2,6 +2,7 @@ import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, delet
 import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=workload1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 import laborCatalog from './labor-rates.json' with {type:'json'};
+import { setupIndemnityEditor } from './indemnity.mjs?v=indemnity1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -35,7 +36,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=fees1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=indemnity1', import.meta.url));
   return worker;
 }
 
@@ -917,6 +918,13 @@ el('reset-template').onclick = async () => {
   }
 };
 
+const indemnityOptions = setupIndemnityEditor(()=>{
+  const selected = included.map(({key,entry})=>({key,title:entry.title}));
+  const optional = input('optional');
+  if (optional.value) selected.push({key:'road-'+optional.value,title:optional.selectedOptions[0].textContent+' (도로요율)'});
+  return selected;
+});
+
 function options(projectArea) {
   const payload = {area:projectArea};
   const optional = input('optional').value;
@@ -933,7 +941,7 @@ function options(projectArea) {
     throw new Error('저장명칭에 사용할 수 없는 이름 또는 문자가 있습니다.');
   }
   return {
-    ...payload, output: output + '.xlsx', optional,
+    ...payload, output: output + '.xlsx', optional,indemnity:indemnityOptions(),
     area_text: payload.area === null ? null : numberFormat.format(payload.area) + '㎡',
     project_area: projectArea === null ? null : numberFormat.format(projectArea),
     construction_cost: cost === null ? null : String(cost),

@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=fees1">
-  <script type="module" src="./app.mjs?v=fees1"></script>
+  <link rel="stylesheet" href="./style.css?v=indemnity1">
+  <script type="module" src="./app.mjs?v=indemnity1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -31,7 +31,7 @@
             <p id="included-empty" class="subtle">품셈 목차에서 항목을 체크하세요.</p>
             <ol id="included-list" aria-label="품셈 엑셀 작성 순서"></ol>
           </section>
-          <section class="sheet catalog-panel">
+          <section class="sheet catalog-panel" id="contents-panel">
             <h2 id="catalog-heading" tabindex="-1">품셈 목차</h2>
             <div class="standards" role="group" aria-label="품셈 종류">
               <button type="button" data-standard="landscape" aria-pressed="true" disabled>조경설계</button>
@@ -139,6 +139,14 @@
                 <a id="road-standard" href="https://www.law.go.kr/LSW/flDownload.do?flSeq=171715195#page=14" class="subtle reference-link" target="_blank" rel="noopener" hidden>도로요율 원본 기준</a>
               </div>
             </section>
+            <section class="sheet catalog-panel" id="indemnity-panel">
+              <h2>손해배상공제 수수료</h2>
+              <div class="rate-actions">
+                <button type="button" id="show-indemnity" aria-haspopup="dialog">공제 산정 설정</button>
+                <button type="button" id="edit-indemnity" aria-haspopup="dialog">공제요율 업데이트</button>
+              </div>
+              <p id="indemnity-status" class="subtle" role="status"></p>
+            </section>
             <section class="sheet catalog-panel" id="labor-panel">
               <h2>노임단가</h2>
               <div class="rate-actions">
@@ -213,6 +221,41 @@
   </form>
   <div class="footer">(주)삼안 국토개발본부</div>
 </main>
+<dialog id="indemnity-dialog" aria-labelledby="indemnity-dialog-title">
+  <h2 id="indemnity-dialog-title">손해배상공제 수수료</h2>
+  <form id="indemnity-settings-form" hidden>
+    <div id="indemnity-subjects" class="fields"></div>
+    <div id="indemnity-project-fields" class="fields"></div>
+    <p class="subtle">담보기간을 비워 두면 표준담보기간을 적용합니다. 순용역금액이 50억원을 넘는 분류는 공제조합 견적이 필요합니다.</p>
+    <div class="dialog-actions">
+      <button type="button" data-close>취소</button>
+      <button type="submit" class="primary">적용</button>
+    </div>
+  </form>
+  <form id="indemnity-rate-form" hidden>
+    <div class="indemnity-rate-table" tabindex="0" role="region" aria-label="구간별 공제요율 표">
+      <table>
+        <thead>
+          <tr><th scope="col" rowspan="2">순용역금액 구간</th><th scope="colgroup" colspan="2">분석 (%)</th><th scope="colgroup" colspan="2">실시설계 (%)</th></tr>
+          <tr><th scope="col">기본</th><th scope="col">가산</th><th scope="col">기본</th><th scope="col">가산</th></tr>
+        </thead>
+        <tbody id="indemnity-rate-rows"></tbody>
+      </table>
+    </div>
+    <div id="indemnity-rate-extras" class="fields"></div>
+    <div class="source-actions">
+      <a class="button" href="https://www.egic.co.kr/web/wgd/WGDMT10M01.html" target="_blank" rel="noopener">공제조합 산출방법·견적</a>
+      <a class="button" href="https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01834354&amp;bidPbancOrd=000&amp;fileSeq=4&amp;fileType=&amp;prcmBsneSeCd=05#page=39" target="_blank" rel="noopener">분석 요율표</a>
+      <a class="button" href="https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01882750&amp;bidPbancOrd=000&amp;fileSeq=4&amp;fileType=&amp;prcmBsneSeCd=05#page=8" target="_blank" rel="noopener">실시설계 요율표</a>
+      <a class="button" href="https://www.busan.go.kr/park/parkdata01/1613837" target="_blank" rel="noopener">부산시 조경 지침</a>
+    </div>
+    <div class="dialog-actions indemnity-rate-actions">
+      <button type="button" id="reset-indemnity">공용 요율로 복원</button>
+      <button type="button" data-close>취소</button>
+      <button type="submit" class="primary">요율 저장</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="complete">
   <h2>변환 완료</h2>
   <p id="result"></p>

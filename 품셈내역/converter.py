@@ -1764,10 +1764,97 @@ def add_final_template_sheets(workbook: openpyxl.Workbook, final_index: int) -> 
     return final_sources
 
 
+INDEMNITY_BANDS = (500_000_000, 1_000_000_000, 2_000_000_000, 3_000_000_000, 5_000_000_000)
+INDEMNITY_TYPES = {
+    "analysis": ("분석", 6, 30, 32, 49,
+                 "https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01834354&bidPbancOrd=000&fileSeq=4&fileType=&prcmBsneSeCd=05#page=39"),
+    "design": ("실시설계", 12, 40, 42, 57,
+               "https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01882750&bidPbancOrd=000&fileSeq=4&fileType=&prcmBsneSeCd=05#page=8"),
+}
+
+
+def indemnity_number(value, lower, upper):
+    return type(value) in (int, float) and lower <= value <= upper
+
+
+def configure_indemnity_sheet(sheet, indemnity, source_count):
+    groups = indemnity.get("groups", [])
+    if len(groups) != source_count or any(group not in ("analysis", "design", "exclude") for group in groups):
+        raise ValueError("손해배상공제 산정 구분을 확인해 주세요.")
+    for key, (title, base, table, settings_row, detail, source_url) in INDEMNITY_TYPES.items():
+        profile = indemnity["profile"][key]
+        rates = profile["rates"]
+        years, stage2 = profile["years"], profile["stage2"]
+        if (len(rates) != len(INDEMNITY_BANDS) or any(
+                len(pair) != 2 or any(not indemnity_number(rate, 0, 100) for rate in pair) for pair in rates)
+                or not indemnity_number(years, 0.01, 100) or not indemnity_number(stage2, 0, 100)):
+            raise ValueError(f"{title} 공제요율을 확인해 주세요.")
+        settings = indemnity.get("settings", {}).get(key, {})
+        days, quote = settings.get("days"), settings.get("quote")
+        if ((days is not None and not indemnity_number(days, 0, 36500))
+                or (quote is not None and not indemnity_number(quote, 0, 9_007_199_254_740_991))):
+            raise ValueError(f"{title} 공제 담보기간 또는 공제조합 견적을 확인해 주세요.")
+
+        summary = quote_sheet_ref(SUMMARY_SHEET)
+        refs = [f"{summary}$G${index}" for index, group in enumerate(groups, 4) if group == key]
+        sheet[f"E{base}"] = f'=SUM({",".join(refs)})' if refs else 0
+        sheet[f"B{table}"] = "관람집회시설공사"
+        sheet[f"N{table}"] = "사용자 수정" if indemnity.get("edited") else "2026년 공개자료 대조"
+        sheet[f"M{table}"] = years
+        sheet[f"B{table + 1}"] = f"2026년 나라장터 공개자료 · 관람집회시설공사 {title} 기준"
+        sheet[f"B{table + 1}"].hyperlink = source_url
+        sheet[f"B{settings_row}"] = "1단계 담보기간(일)"
+        sheet[f"C{settings_row}"] = days
+        sheet[f"D{settings_row}"] = "초과일수"
+        sheet[f"E{settings_row}"] = f"=MAX(IF(ISNUMBER(C{settings_row}),C{settings_row},M{table}*365)-M{table}*365,0)"
+        sheet[f"G{settings_row}"] = "2단계 요율(%)"
+        sheet[f"H{settings_row}"] = stage2
+        sheet[f"I{settings_row}"] = "50억원 초과 견적(원)"
+        sheet[f"K{settings_row}"] = quote
+        sheet[f"K{settings_row}"].number_format = "#,##0"
+        sheet[f"B{table + 3}"] = "순용역금액은 부가세와 공제료를 제외한 금액입니다."
+        sheet[f"B{table + 4}"] = "1단계는 금액 구간별로 계산하고 2단계는 순용역금액 전체에 적용합니다."
+        sheet[f"B{table + 5}"] = "순용역금액이 50억원을 넘으면 공제조합 견적을 입력합니다."
+        sheet[f"A{detail - 1}"] = f"{title} 1단계 공제료 구간별 산정"
+        for column, heading in enumerate(("구간 상한(원)", "해당 구간 금액(원)", "기본요율(%)", "가산요율(%)", "1단계 공제료(원)"), 2):
+            sheet.cell(detail, column, heading)
+        lower = "0"
+        for index, (upper, pair) in enumerate(zip(INDEMNITY_BANDS, rates, strict=True)):
+            rate_column = 3 + index * 2
+            row = detail + index + 1
+            text = "5억원 이하" if index == 0 else f"{INDEMNITY_BANDS[index - 1] // 100_000_000}억 초과~{upper // 100_000_000}억원 이하"
+            sheet.cell(table - 2, rate_column, text)
+            for column, value in enumerate(pair, rate_column):
+                sheet.cell(table, column, value).number_format = "0.000"
+            sheet[f"B{row}"] = upper
+            sheet[f"C{row}"] = f"=MAX(MIN($E${base},B{row})-{lower},0)"
+            sheet[f"D{row}"] = f"={get_column_letter(rate_column)}{table}"
+            sheet[f"E{row}"] = f"={get_column_letter(rate_column + 1)}{table}"
+            sheet[f"F{row}"] = f"=C{row}*(D{row}+E{row}*$E${settings_row}/365)/100"
+            for column in ("B", "C", "F"):
+                sheet[f"{column}{row}"].number_format = "#,##0"
+            lower = f"B{row}"
+        sheet[f"H{base + 1}"] = "1단계 공제료"
+        sheet[f"I{base + 1}"] = f"=IF(E{base}>{INDEMNITY_BANDS[-1]},\"\",SUM(F{detail + 1}:F{detail + len(rates)}))"
+        sheet[f"H{base + 2}"] = "2단계 공제료"
+        sheet[f"I{base + 2}"] = f"=IF(E{base}>{INDEMNITY_BANDS[-1]},\"\",E{base}*H{settings_row}/100)"
+        for row in (base + 1, base + 2):
+            sheet[f"I{row}"].number_format = "#,##0"
+        sheet[f"H{base + 3}"] = f'=IF(E{base}>{INDEMNITY_BANDS[-1]},IF(ISNUMBER(K{settings_row}),"견적 반영","공제조합 견적 필요"),"")'
+        sheet[f"E{base + 1}"] = f"=IF(E{base}=0,0,E{base + 2}/E{base}*100)"
+        sheet[f"E{base + 1}"].number_format = "0.000"
+        sheet[f"E{base + 2}"] = f"=IF(E{base}>{INDEMNITY_BANDS[-1]},IF(ISNUMBER(K{settings_row}),K{settings_row},NA()),SUM(I{base + 1}:I{base + 2}))"
+    sheet["E24"] = "=SUM(E9,E15)"
+    sheet["F24"] = "(원 단위)"
+    sheet["B47"] = "공제 산출방법 및 견적 · 엔지니어링공제조합"
+    sheet["B47"].hyperlink = "https://www.egic.co.kr/web/wgd/WGDMT10M01.html"
+
+
 def configure_final_sheet_summary_formulas(
     workbook: openpyxl.Workbook,
     final_sources: list[dict[str, str]],
     summary_source_count: int,
+    indemnity=None,
 ) -> None:
     detail_end = 4 + max(15, summary_source_count) - 1
     summary_ref = quote_sheet_ref(SUMMARY_SHEET)
@@ -1784,8 +1871,11 @@ def configure_final_sheet_summary_formulas(
     )
     for source in final_sources:
         sheet = workbook[source["sheet"]]
-        sheet["E6"] = non_design_formula
-        sheet["E12"] = design_formula
+        if indemnity is not None:
+            configure_indemnity_sheet(sheet, indemnity, summary_source_count - len(final_sources))
+        else:
+            sheet["E6"] = non_design_formula
+            sheet["E12"] = design_formula
 
 
 def clear_row_values(sheet, row: int, start_column: int, end_column: int) -> None:
@@ -2040,6 +2130,7 @@ def build_workbook(
     client_name: str | None = None,
     project_period: str | None = None,
     optional_sheet_template: str | None = None,
+    indemnity: dict | None = None,
     construction_cost: str | None = None,
     progress_file: Path | None = None,
     progress=None,
@@ -2163,7 +2254,7 @@ def build_workbook(
     report(82, "마지막 시트 양식 반영 중")
     final_sources = add_final_template_sheets(workbook, final_sheet_index)
     summary_sources.extend(final_sources)
-    configure_final_sheet_summary_formulas(workbook, final_sources, len(summary_sources))
+    configure_final_sheet_summary_formulas(workbook, final_sources, len(summary_sources), indemnity)
     report(88, "갑지와 총괄 시트 작성 중")
     add_cover_summary_sheets(
         workbook,
