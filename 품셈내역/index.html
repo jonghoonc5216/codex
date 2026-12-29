@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=fee-preview1">
-  <script type="module" src="./app.mjs?v=fee-preview1"></script>
+  <link rel="stylesheet" href="./style.css?v=company-format1">
+  <script type="module" src="./app.mjs?v=company-format1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -40,6 +40,7 @@
             <label id="catalog-search">목차 검색<input id="catalog-query" type="search" placeholder="예: 기본설계, BF 예비인증"></label>
             <nav id="catalog-list" aria-label="품셈 목차"></nav>
             <p id="catalog-empty" class="subtle" hidden>검색 결과가 없습니다.</p>
+            <p id="contents-error" role="alert" hidden></p>
           </section>
         </aside>
         <div class="stack">
@@ -170,6 +171,10 @@
             </section>
             <section class="sheet catalog-panel" id="manual-panel">
               <h2>품셈 원본</h2>
+              <div class="standards" role="group" aria-label="품셈 원본 종류">
+                <button type="button" data-source-standard="landscape" aria-pressed="true" disabled>조경설계</button>
+                <button type="button" data-source-standard="national" aria-pressed="false" disabled>국토계획</button>
+              </div>
               <p id="manual-name" class="source-name" aria-live="polite">2024 조경설계 표준품셈</p>
               <p id="manual-meta" class="subtle"></p>
               <div class="source-actions">
@@ -181,7 +186,7 @@
               </div>
               <details class="publish" id="publish-manual">
                 <summary>팀 공용 원본 관리</summary>
-                <p class="subtle">검증한 조경 원본과 목차 데이터를 함께 교체합니다. 저장소 쓰기 권한이 필요합니다.</p>
+                <p class="subtle" id="manual-publish-guide">검증한 조경 원본과 목차 데이터를 함께 교체합니다. 저장소 쓰기 권한이 필요합니다.</p>
                 <div class="source-actions">
                   <a class="button" id="download-manual" download="standard.pdf" hidden>검증한 원본 받기</a>
                   <a class="button" id="download-catalog" download="landscape-catalog.json" hidden>목차 데이터 받기</a>

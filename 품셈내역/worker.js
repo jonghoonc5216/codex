@@ -4,7 +4,7 @@ let engine, spreadsheet, pdfReader, builtInTemplate;
 async function init() {
   importScripts(runtime + 'pyodide.js');
   const python = await loadPyodide({ indexURL: runtime });
-  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py', 'catalog_tables.py', 'national_catalog.py', 'fee-rules.json'].map(async name => {
+  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py', 'catalog_tables.py', 'national_catalog.py', 'fee-rules.json', 'company-format.json'].map(async name => {
     const url = new URL(name, self.location.href);
     url.search = self.location.search;
     const response = await fetch(url);

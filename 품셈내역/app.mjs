@@ -9,7 +9,6 @@ const el = id => document.getElementById(id);
 const form = el('workspace');
 const input = name => form.elements.namedItem(name);
 const rates = {...laborCatalog.years};
-const koreaDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'});
 let checkingRates = false;
 let feePreviewQueued = false;
 const labels = ['기술사','특급기술자','고급기술자','중급기술자','초급기술자','고급숙련','중급숙련','초급숙련'];
@@ -18,7 +17,8 @@ const maxPdf = 50 * 1024 * 1024;
 let template, worker, timer, resultURL, busy = false;
 let initializing = true;
 let manualURL, catalog, selected, cancelInspection, inspectionJob = 0;
-let discipline = 'landscape', catalogPending = false, downloadCatalogURL, referenceManifest;
+let discipline = 'landscape', catalogPending = false, referenceManifest;
+let sourceDiscipline = 'landscape', sourcePending = false, sourceManualURL, downloadCatalogURL, sourceState;
 const included = [];
 const coefficientSettings = new Map();
 const revisions = new Map();
@@ -28,6 +28,7 @@ const standards = {
   national: {name:'국토계획 표준품셈', pdf:'national-standard.pdf', data:'national-catalog.json'},
 };
 const standardButtons = [...document.querySelectorAll('[data-standard]')];
+const sourceButtons = [...document.querySelectorAll('[data-source-standard]')];
 const sharedCatalogs = new Map();
 const catalogSearch = text => text.normalize('NFKC').replace(/[^a-z0-9가-힣]/gi, '').toLowerCase();
 const entryKey = (kind, entry) => JSON.stringify([kind, entry.code ?? entry.chapter, entry.title]);
@@ -36,9 +37,13 @@ function catalogError(message = '') {
   el('catalog-error').textContent = message;
   el('catalog-error').hidden = !message;
 }
+function contentsError(message = '') {
+  el('contents-error').textContent = message;
+  el('contents-error').hidden = !message;
+}
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=fee-preview1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=company-format1', import.meta.url));
   return worker;
 }
 
@@ -183,28 +188,28 @@ function showPreview() {
   renderCoefficients();
 }
 
-function setManual(key, result, file) {
-  if (manualURL?.startsWith('blob:')) URL.revokeObjectURL(manualURL);
+function manualMeta({result,file}) {
+  return (file ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
+}
+
+function setSourceStandard(key, state) {
+  if (sourceManualURL?.startsWith('blob:')) URL.revokeObjectURL(sourceManualURL);
   if (downloadCatalogURL) URL.revokeObjectURL(downloadCatalogURL);
-  const changed = key !== discipline;
-  discipline = key;
+  sourceDiscipline = key;
+  sourceState = state;
+  const {file,result} = state;
   const source = standards[key];
   const local = Boolean(file);
-  catalog = result;
-  manualURL = local ? URL.createObjectURL(file) : new URL(source.pdf, import.meta.url).href;
-  const national = key === 'national';
-  for (const button of standardButtons) button.setAttribute('aria-pressed', String(button.dataset.standard === key));
-  el('catalog-list').classList.toggle('national',national);
-  el('catalog-query').placeholder = national ? '예: 12-6, 실시계획인가' : '예: 기본설계, BF 예비인증';
-  if (changed) {
-    el('catalog-query').value = '';
+  sourceManualURL = local ? URL.createObjectURL(file) : new URL(source.pdf,import.meta.url).href;
+  for (const button of sourceButtons) {
+    button.setAttribute('aria-pressed',String(button.dataset.sourceStandard === key));
   }
-  el('view-manual').href = manualURL;
+  el('view-manual').href = sourceManualURL;
   el('reset-manual').hidden = !local;
   el('reanalyze-manual').hidden = !local || result.schema === 2;
   el('download-manual').hidden = !local;
   el('download-catalog').hidden = !local || result.schema !== 2;
-  if (local) el('download-manual').href = manualURL;
+  if (local) el('download-manual').href = sourceManualURL;
   else el('download-manual').removeAttribute('href');
   el('download-manual').download = source.pdf;
   el('download-catalog').download = source.data;
@@ -216,7 +221,12 @@ function setManual(key, result, file) {
     el('download-catalog').removeAttribute('href');
   }
   el('manual-name').textContent = local ? file.name : [result.published,source.name].filter(Boolean).join(' ');
-  el('manual-meta').textContent = (local ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
+  el('manual-meta').textContent = manualMeta(state);
+  el('manual-publish-guide').textContent = '검증한 ' + (key === 'national' ? '국토계획' : '조경설계') +
+    ' 원본과 목차 데이터를 함께 교체합니다. 저장소 쓰기 권한이 필요합니다.';
+}
+
+function syncStandardEntries(key,result) {
   const previousHash = catalogHashes.get(key);
   if (catalogHashes.has(key) && previousHash !== result.pdfHash) {
     for (const itemKey of coefficientSettings.keys()) {
@@ -232,11 +242,35 @@ function setManual(key, result, file) {
     if (updated && !updated.reviewOnly) item.entry = updated;
     else included.splice(i, 1);
   }
+  return entries;
+}
+
+function setContents(key, {result,file}) {
+  if (manualURL?.startsWith('blob:')) URL.revokeObjectURL(manualURL);
+  const changed = key !== discipline;
+  discipline = key;
+  catalog = result;
+  manualURL = file ? URL.createObjectURL(file) : new URL(standards[key].pdf,import.meta.url).href;
+  const national = key === 'national';
+  for (const button of standardButtons) button.setAttribute('aria-pressed',String(button.dataset.standard === key));
+  el('catalog-list').classList.toggle('national',national);
+  el('catalog-query').placeholder = national ? '예: 12-6, 실시계획인가' : '예: 기본설계, BF 예비인증';
+  if (changed) el('catalog-query').value = '';
+  const entries = syncStandardEntries(key,result);
   selected = (!changed && selected && entries.get(entryKey(key, selected))) || result.entries[0];
   showCatalog();
   showPreview();
   renderIncluded();
   el('catalog-list').scrollTop = 0;
+}
+
+function applySourceRevision(key,state) {
+  setSourceStandard(key,state);
+  if (key === discipline) setContents(key,state);
+  else {
+    syncStandardEntries(key,state.result);
+    renderIncluded();
+  }
 }
 
 async function sharedCatalog(key) {
@@ -253,7 +287,7 @@ async function sharedCatalog(key) {
 async function inspectManual(file) {
   if (busy) return;
   const job = ++inspectionJob;
-  const key = discipline;
+  const key = sourceDiscipline;
   const savedMeta = el('manual-meta').textContent;
   running(true);
   status('품셈 원본 확인 중',0);
@@ -272,8 +306,9 @@ async function inspectManual(file) {
     } catch {
       persistenceError = '이 브라우저에 변경사항을 저장하지 못했습니다. 새로고침하면 이전 원본으로 돌아올 수 있습니다.';
     }
-    revisions.set(key,{file,result});
-    setManual(key,result,file);
+    const state = {file,result};
+    revisions.set(key,state);
+    applySourceRevision(key,state);
     catalogError(persistenceError);
     status('변환 준비됨',0);
   } catch (error) {
@@ -293,39 +328,37 @@ el('manual-input').onchange = ({target}) => {
   target.value = '';
   if (!file) return;
   if (!/\.pdf$/i.test(file.name) || !file.size || file.size > maxPdf) {
-    catalogError('50MB 이하의 ' + standards[discipline].name + ' 전체 PDF를 선택해 주세요.');
+    catalogError('50MB 이하의 ' + standards[sourceDiscipline].name + ' 전체 PDF를 선택해 주세요.');
     return;
   }
   inspectManual(file);
 };
 
-async function loadCatalog(key, reset = false) {
-  if (busy || catalogPending) return;
+async function readStandardSource(key) {
+  if (!revisions.has(key)) revisions.set(key,await loadManual(key).catch(() => null));
+  const saved = revisions.get(key);
+  if (saved?.file && saved.result?.entries?.length) {
+    if (saved.result.schema !== 2 && saved.result.pdfHash) {
+      const shared = await sharedCatalog(key).catch(() => null);
+      if (shared?.pdfHash === saved.result.pdfHash) saved.result = shared;
+    }
+    return saved;
+  }
+  return {result:await sharedCatalog(key)};
+}
+
+async function loadCatalog(key) {
+  if (busy || catalogPending || sourcePending) return;
   catalogPending = true;
   updateAvailability();
-  catalogError();
+  contentsError();
   try {
-    if (!revisions.has(key)) revisions.set(key,await loadManual(key).catch(() => null));
-    const saved = revisions.get(key);
-    if (saved?.file && saved.result?.entries?.length && !reset) {
-      if (saved.result.schema !== 2 && saved.result.pdfHash) {
-        const shared = await sharedCatalog(key).catch(() => null);
-        if (shared?.pdfHash === saved.result.pdfHash) {
-          saved.result = shared;
-        }
-      }
-      setManual(key,saved.result,saved.file);
-    } else {
-      const result = await sharedCatalog(key);
-      if (reset) {
-        await deleteManual(key);
-        revisions.set(key,null);
-      }
-      setManual(key,result);
-    }
+    const state = await readStandardSource(key);
+    setContents(key,state);
+    if (!sourceState && key === sourceDiscipline) setSourceStandard(key,state);
     status('변환 준비됨',0);
   } catch (error) {
-    catalogError(error.message);
+    contentsError(error.message);
     if (!selected) el('preview-meta').textContent = '품셈 목차를 읽지 못했습니다.';
   } finally {
     catalogPending = false;
@@ -333,11 +366,36 @@ async function loadCatalog(key, reset = false) {
   }
 }
 
+async function loadSourceStandard(key, reset=false) {
+  if (busy || catalogPending || sourcePending) return;
+  sourcePending = true;
+  updateAvailability();
+  catalogError();
+  try {
+    if (reset) {
+      const result = await sharedCatalog(key);
+      await deleteManual(key);
+      revisions.set(key,null);
+      applySourceRevision(key,{result});
+    } else {
+      setSourceStandard(key,await readStandardSource(key));
+    }
+  } catch (error) {
+    catalogError(error.message);
+  } finally {
+    sourcePending = false;
+    updateAvailability();
+  }
+}
+
 for (const button of standardButtons) button.onclick = () => {
   if (button.dataset.standard !== discipline || !catalog) loadCatalog(button.dataset.standard);
 };
-el('reset-manual').onclick = () => loadCatalog(discipline,true);
-el('reanalyze-manual').onclick = () => inspectManual(revisions.get(discipline).file);
+for (const button of sourceButtons) button.onclick = () => {
+  if (button.dataset.sourceStandard !== sourceDiscipline || !sourceState) loadSourceStandard(button.dataset.sourceStandard);
+};
+el('reset-manual').onclick = () => loadSourceStandard(sourceDiscipline,true);
+el('reanalyze-manual').onclick = () => inspectManual(sourceState.file);
 el('catalog-query').oninput = showCatalog;
 
 function showError(message = '') {
@@ -583,7 +641,7 @@ function renderCoefficients() {
     refreshFactorOutputs();
   };
   refreshFactorOutputs();
-  const referenceKey = entry ? catalog.pdfHash + entryKey(discipline,entry) : '';
+  const referenceKey = entry ? catalog.pdfHash + manualURL + entryKey(discipline,entry) : '';
   if (el('coefficient-details').dataset.entry !== referenceKey) {
     el('coefficient-details').dataset.entry = referenceKey;
     renderReferences(entry);
@@ -716,8 +774,7 @@ function rateInputs() {
   scheduleFeePreview();
 }
 el('labor-year').addEventListener('change', rateInputs);
-const effectiveYear = laborYears().find(year=>rates[year].effective <= koreaDate.format(new Date()));
-setRateYear(effectiveYear ?? laborYears().at(-1));
+setRateYear(rates['2027'] ? '2027' : laborYears()[0]);
 
 function showRateEditor(open) {
   el('rate-editor').hidden = !open;
@@ -1072,11 +1129,12 @@ function options(projectArea) {
 }
 
 function updateAvailability() {
-  el('convert').disabled = busy || initializing || catalogPending || checkingRates;
+  const changingStandard = initializing || catalogPending || sourcePending;
+  el('convert').disabled = busy || changingStandard || checkingRates;
   el('edit-rates').disabled = busy || checkingRates;
-  for (const button of standardButtons) button.disabled = busy || initializing || catalogPending;
-  el('choose-manual').disabled = initializing || catalogPending;
-  el('reset-manual').disabled = catalogPending;
+  for (const button of [...standardButtons,...sourceButtons]) button.disabled = busy || changingStandard;
+  el('choose-manual').disabled = busy || changingStandard;
+  el('reset-manual').disabled = busy || changingStandard;
 }
 
 function running(value, cancelable = true) {
@@ -1091,13 +1149,13 @@ el('cancel').onclick = () => {
   cancelInspection?.();
   cancelInspection = undefined;
   worker?.terminate(); worker = undefined;
-  el('manual-meta').textContent = catalog ? (manualURL.startsWith('blob:') ? '이 브라우저에 적용 · ' : '공용 원본 · ') + catalog.pageCount + '쪽' : '';
+  el('manual-meta').textContent = sourceState ? manualMeta(sourceState) : '';
   if (!selected) el('preview-meta').textContent = '선택된 품셈 항목 없음';
   running(false); status('변환 취소됨',0); el('convert').focus();
 };
 form.onsubmit = async ev => {
   ev.preventDefault();
-  if (busy || initializing || catalogPending || checkingRates) return;
+  if (busy || initializing || catalogPending || sourcePending || checkingRates) return;
   showError();
   try {
     if (!included.length) {

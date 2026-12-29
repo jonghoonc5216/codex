@@ -1,0 +1,194 @@
+{
+  "font": "맑은 고딕",
+  "coverWidths": {
+    "A": 10.0,
+    "B": 10.0,
+    "C": 9.0,
+    "D": 9.0,
+    "E": 9.0,
+    "F": 9.0,
+    "G": 9.0,
+    "H": 9.0,
+    "I": 9.0,
+    "J": 9.0,
+    "K": 9.0,
+    "L": 9.0,
+    "M": 9.0,
+    "N": 9.0,
+    "O": 9.0,
+    "P": 9.0
+  },
+  "workload": {
+    "numericColumnWidth": 6.625,
+    "detailRowHeight": 20.1,
+    "totalFill": "<fill><patternFill patternType=\"solid\"><fgColor theme=\"7\" tint=\"0.7999816888943144\" /><bgColor indexed=\"65\" /></patternFill></fill>"
+  },
+  "amount": {
+    "classificationWidth": 11.625,
+    "overallIndent": 0,
+    "groupIndent": 1
+  },
+  "roadEstimate": {
+    "B3": {
+      "border": "<border><left /><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    }
+  },
+  "indemnity": {
+    "L1": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"thin\"><color indexed=\"64\" /></right><top style=\"thin\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "M1": {
+      "border": "<border><left /><right /><top style=\"thin\"><color indexed=\"64\" /></top><bottom /><diagonal /></border>"
+    },
+    "N1": {
+      "border": "<border><left /><right style=\"thin\"><color indexed=\"64\" /></right><top style=\"thin\"><color indexed=\"64\" /></top><bottom /><diagonal /></border>"
+    },
+    "K2": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "L2": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right /><top /><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "M2": {
+      "border": "<border><left /><right /><top /><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "N2": {
+      "border": "<border><left /><right style=\"thin\"><color indexed=\"64\" /></right><top /><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B3": {
+      "border": "<border><left /><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "K3": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "L3": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "M3": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "N3": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"thin\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "E7": {
+      "fill": "<fill><patternFill patternType=\"solid\"><fgColor theme=\"7\" tint=\"0.7999816888943144\" /><bgColor indexed=\"64\" /></patternFill></fill>"
+    },
+    "H7": {
+      "alignment": "<alignment horizontal=\"right\" vertical=\"center\" />"
+    },
+    "H8": {
+      "alignment": "<alignment horizontal=\"right\" vertical=\"center\" />"
+    },
+    "E13": {
+      "fill": "<fill><patternFill patternType=\"solid\"><fgColor theme=\"7\" tint=\"0.7999816888943144\" /><bgColor indexed=\"64\" /></patternFill></fill>"
+    },
+    "H13": {
+      "alignment": "<alignment horizontal=\"right\" vertical=\"center\" />"
+    },
+    "H14": {
+      "alignment": "<alignment horizontal=\"right\" vertical=\"center\" />"
+    },
+    "N15": {
+      "border": "<border><left /><right style=\"thin\"><color indexed=\"64\" /></right><top /><bottom /><diagonal /></border>"
+    },
+    "A25": {
+      "border": "<border><left style=\"thin\"><color indexed=\"64\" /></left><right /><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B25": {
+      "border": "<border><left /><right style=\"hair\"><color auto=\"1\" /></right><top style=\"hair\"><color auto=\"1\" /></top><bottom style=\"thin\"><color auto=\"1\" /></bottom><diagonal /></border>"
+    },
+    "C25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "D25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "E25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "F25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "G25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "H25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "I25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "J25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right /><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "K25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "L25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "M25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "N25": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"thin\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "A26": {
+      "border": "<border><left style=\"thin\"><color indexed=\"64\" /></left><right /><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B26": {
+      "border": "<border><left /><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "C26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "D26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "E26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "F26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "G26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "H26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "I26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "J26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right /><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "K26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "L26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "M26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "N26": {
+      "border": "<border><left style=\"hair\"><color indexed=\"64\" /></left><right style=\"thin\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B28": {
+      "border": "<border><left style=\"thin\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"thin\"><color indexed=\"64\" /></top><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B29": {
+      "border": "<border><left style=\"thin\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top /><bottom style=\"hair\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "B30": {
+      "border": "<border><left style=\"thin\"><color indexed=\"64\" /></left><right style=\"hair\"><color indexed=\"64\" /></right><top style=\"hair\"><color indexed=\"64\" /></top><bottom style=\"thin\"><color indexed=\"64\" /></bottom><diagonal /></border>"
+    },
+    "C30": {
+      "fill": "<fill><patternFill patternType=\"solid\"><fgColor theme=\"7\" tint=\"0.7999816888943144\" /><bgColor indexed=\"64\" /></patternFill></fill>"
+    },
+    "C40": {
+      "fill": "<fill><patternFill patternType=\"solid\"><fgColor theme=\"7\" tint=\"0.7999816888943144\" /><bgColor indexed=\"64\" /></patternFill></fill>"
+    }
+  }
+}

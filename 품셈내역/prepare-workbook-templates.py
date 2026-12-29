@@ -1,5 +1,7 @@
 """Prepare the built-in workbook assets from the approved v1.3.0 templates."""
 import argparse
+import json
+from copy import copy
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,6 +11,8 @@ from openpyxl import load_workbook
 from openpyxl.packaging.core import DocumentProperties
 
 from browser_engine import TEMPLATE_HASHES, unpack_templates
+
+FONT_NAME = json.loads(Path(__file__).with_name("company-format.json").read_text(encoding="utf-8"))["font"]
 
 
 def prepare_templates(source, destination):
@@ -29,6 +33,13 @@ def prepare_templates(source, destination):
             # A new package contains the workbook layout, with fresh caches and no printer binary.
             for sheet in workbook:
                 sheet.page_setup.id = None
+                for cell in sheet._cells.values():
+                    if cell.value is None and not cell.has_style:
+                        continue
+                    font = copy(cell.font)
+                    font.name = FONT_NAME
+                    font.scheme = None
+                    cell.font = font
             with BytesIO() as template:
                 workbook.save(template)
                 templates[name] = template.getvalue()

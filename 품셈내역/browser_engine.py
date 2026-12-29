@@ -13,7 +13,7 @@ TEMPLATE_HASHES = {
     "optional_sheet_templates.xlsx": "0963c00e82617f1f222d7a21012dc7a0e6f8a2ffed285b2d9b7e7dfeeb1426c6",
     "template.xlsx": "7b975d997feaf7c5e86c3b3c8f5faecc4f5ca813cd8005b30304e4a70e660af6",
 }
-BUILT_IN_TEMPLATE_HASH = "7d8ffaed0dbd4fbde889bae57d843aca3d6853b7cf189ff3505617e283df186b"
+BUILT_IN_TEMPLATE_HASH = "2db4f58bd589a1675ae8fb131e43d692d7ebcbc76549699b4984fd3e90b2256b"
 
 
 def unpack_templates(source, folder, *, built_in=False):

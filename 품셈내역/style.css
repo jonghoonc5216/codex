@@ -54,6 +54,8 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .publish{margin-top:13px;color:var(--muted);font-size:.79rem}
 .publish summary{cursor:pointer}
 #catalog-error,#template-error{margin-top:10px;color:var(--accent);overflow-wrap:anywhere}
+#contents-error{margin-top:8px;color:var(--accent);overflow-wrap:anywhere}
+#manual-panel .standards button{min-height:34px;padding-inline:5px;font-size:.8rem}
 #catalog-list{display:grid;gap:6px}
 .catalog-option{display:grid;grid-template-columns:24px minmax(0,1fr);gap:3px;align-items:stretch}
 .catalog-include{display:grid;place-items:center;cursor:pointer}

@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
+from xml.etree.ElementTree import fromstring
 
 import openpyxl
 from openpyxl.cell.cell import MergedCell
@@ -22,6 +23,7 @@ COVER_SUMMARY_TEMPLATE = Path(__file__).with_name("cover_summary_template.xlsx")
 OPTIONAL_SHEET_TEMPLATE = Path(__file__).with_name("optional_sheet_templates.xlsx")
 FINAL_SHEET_TEMPLATE = Path(__file__).with_name("final_sheet_template.xlsx")
 FEE_RULES = json.loads(Path(__file__).with_name("fee-rules.json").read_text(encoding="utf-8"))
+COMPANY_FORMAT = json.loads(Path(__file__).with_name("company-format.json").read_text(encoding="utf-8"))
 
 AMOUNT_TEMPLATE_SHEET = "실시계획인가"
 WORKLOAD_TEMPLATE_SHEET = "실시계획인가 소요작업량"
@@ -465,34 +467,18 @@ def copy_row_style(sheet, source_row: int, target_row: int) -> None:
 
 
 SOLID_SIDE = Side(style="thin", color="000000")
-WORKLOAD_CONTEXT_FILL = PatternFill(
-    fill_type="solid",
-    fgColor=Color(theme=7, tint=0.7999816888943144),
-)
+WORKLOAD_CONTEXT_FILL = PatternFill.from_tree(fromstring(COMPANY_FORMAT["workload"]["totalFill"]))
 WORKLOAD_A_WIDTH = 26.0
-WORKLOAD_B_WIDTH = 6.63
 WORKLOAD_NOTE_HEIGHT = 17.1
 WORKLOAD_COLUMN_WIDTHS = {
     "A": 33.0,
-    "B": 6.63,
-    "C": 6.63,
-    "D": 6.63,
-    "E": 6.63,
-    "F": 6.63,
-    "G": 6.63,
-    "H": 6.63,
-    "I": 6.63,
-    "J": 6.63,
-    "K": 6.63,
-    "L": 6.63,
-    "M": 6.63,
-    "N": 6.63,
+    **{column: COMPANY_FORMAT["workload"]["numericColumnWidth"] for column in "BCDEFGHIJKLMN"},
     "O": 13.0,
     "P": 13.0,
 }
 AMOUNT_COLUMN_WIDTHS = {
     "A": 13.0,
-    "B": 11.63,
+    "B": COMPANY_FORMAT["amount"]["classificationWidth"],
     "C": 7.0,
     "D": 5.625,
     "E": 9.125,
@@ -714,7 +700,7 @@ def style_workload_sheet(sheet, data_start: int, summary_row: int, header_row_co
     pre_boundary = (7, 8) if label_column == 1 else (8, 9)
     remark_boundary = (13, 14) if label_column == 1 else (14, 15)
     for row in range(data_start, summary_row):
-        sheet.row_dimensions[row].height = 20
+        sheet.row_dimensions[row].height = COMPANY_FORMAT["workload"]["detailRowHeight"]
     sheet.row_dimensions[summary_row].height = 24
     apply_solid_bottom(sheet, header_row, 1, table_end_column)
     apply_solid_vertical(sheet, header_row, summary_row, pre_boundary[0], pre_boundary[1])
@@ -1089,9 +1075,6 @@ def fill_workload_sheet(
     factor_override: float | None = None,
     factor_formula_override: str | None = None,
     ratio: float = 1.0,
-    coefficient_refs: dict[str, str] | None = None,
-    coefficient_overrides: dict[int, str] | None = None,
-    coefficient_title: str | None = None,
 ) -> int:
     prepare_workload_template_sheet(sheet)
     data_start, data_end, summary_row = find_workload_block(sheet)
@@ -1120,7 +1103,7 @@ def fill_workload_sheet(
 
     result.amount_entries = []
     coefficient_rows = []
-    landscape_coefficients = coefficient_refs is not None and result.coefficient_standard == "landscape"
+    inline_coefficients = bool(result.coefficients)
     workload_digits = result.workload_digits
     row = data_start
     for item in result.items:
@@ -1143,7 +1126,7 @@ def fill_workload_sheet(
                 sheet.cell(row=row, column=column_offset).value = value
             for target_column, source_column, value in zip(adjusted_columns, raw_columns, item.values, strict=True):
                 sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},{workload_digits})"
-            if coefficient_refs is None:
+            if not inline_coefficients:
                 sheet[f"O{row}"] = factor_formula(item.factor_symbol)
             else:
                 coefficient_rows.append((row, item))
@@ -1171,7 +1154,7 @@ def fill_workload_sheet(
                     sheet.cell(row=row, column=column_offset).value = value
                 for target_column, source_column, value in zip(adjusted_columns, raw_columns, child.values, strict=True):
                     sheet[f"{target_column}{row}"] = None if value is None else f"=ROUND({source_column}{row}*O{row},{workload_digits})"
-                if coefficient_refs is None:
+                if not inline_coefficients:
                     sheet[f"O{row}"] = factor_formula(child.factor_symbol)
                 else:
                     coefficient_rows.append((row, child))
@@ -1185,12 +1168,12 @@ def fill_workload_sheet(
     for column in ["C", "D", "E", "F", "G", "I", "J", "K", "L", "M"]:
         sheet[f"{column}{summary_row}"] = f"=SUM({column}{data_start}:{column}{last_data_row})"
 
-    if coefficient_refs is not None:
+    if inline_coefficients:
         for row in range(summary_row + 1, sheet.max_row + 1):
             sheet.cell(row, column=2).value = None
     apply_pdf_context_links(sheet, result, data_start, summary_row)
     delete_workload_first_column(sheet)
-    if coefficient_refs is None:
+    if not inline_coefficients:
         write_workload_factor_inputs(
             sheet,
             area=area,
@@ -1203,18 +1186,10 @@ def fill_workload_sheet(
             ratio=ratio,
         )
     else:
-        for row in (2, 3):
-            for cell in sheet[row][:16]:
-                cell.value = None
-        sheet["A2"] = f"환산·보정계수는 {coefficient_title} 시트에서 확인할 수 있습니다."
-        for row, item in coefficient_rows:
-            symbols = item.factor_symbol.split()
-            factor = "*".join(coefficient_refs[key] for key in symbols)
-            if landscape_coefficients and "①" in symbols:
-                factor += "*" + quote_sheet_ref(coefficient_title) + "$L$7"
-            override = coefficient_overrides[id(item)]
-            sheet[f"N{row}"] = f'=IF({override}="",{factor},{override})'
+        inputs = write_inline_workload_coefficients(sheet, result, coefficient_rows, data_start - 1)
     style_workload_sheet(sheet, data_start, summary_row, inserted_header_rows)
+    if inline_coefficients:
+        write_workload_coefficient_sources(sheet, result, inputs)
     return summary_row
 
 
@@ -1478,7 +1453,11 @@ def rebuild_amount_dynamic_area(sheet, workload_sheet_name: str, entries: list[d
                     current_row += 1 + len(AMOUNT_LABOR_ROWS)
 
     prepare_amount_row(sheet, summary_start, row_styles["summary_overall"], 24.0)
-    sheet.cell(row=summary_start, column=1).value = "=A5"
+    overall = sheet.cell(row=summary_start, column=1)
+    overall.value = "=A5"
+    alignment = copy.copy(overall.alignment)
+    alignment.indent = COMPANY_FORMAT["amount"]["overallIndent"]
+    overall.alignment = alignment
     summary_row = summary_start + 1
     summary_top_rows: list[int] = []
 
@@ -1492,7 +1471,11 @@ def rebuild_amount_dynamic_area(sheet, workload_sheet_name: str, entries: list[d
             parent_summary_row = summary_row
             prepare_amount_row(sheet, parent_summary_row, row_styles["summary_parent"], 18.0)
             detail_parent_row = detail_rows.get(amount_entry_row(parent))
-            sheet.cell(row=parent_summary_row, column=1).value = f"=A{detail_parent_row}" if detail_parent_row else amount_ref(workload_sheet_name, "A", amount_entry_row(parent))
+            label = sheet.cell(row=parent_summary_row, column=1)
+            label.value = f"=A{detail_parent_row}" if detail_parent_row else amount_ref(workload_sheet_name, "A", amount_entry_row(parent))
+            alignment = copy.copy(label.alignment)
+            alignment.indent = COMPANY_FORMAT["amount"]["groupIndent"]
+            label.alignment = alignment
             summary_row += 1
             child_summary_rows: list[int] = []
             for task in tasks:
@@ -1523,6 +1506,9 @@ def rebuild_amount_dynamic_area(sheet, workload_sheet_name: str, entries: list[d
 
     sheet.cell(row=summary_start, column=8).value = amount_add_formula(summary_top_rows)
 
+    if summary_row == detail_start and groups:
+        apply_solid_bottom(sheet, detail_start - 1, 1, 13)
+        apply_solid_top(sheet, detail_start, 1, 13)
     for row in range(summary_row, detail_start):
         prepare_amount_row(sheet, row, row_styles["blank"], 18.0)
 
@@ -1582,6 +1568,46 @@ def update_amount_sheet(
     sheet.row_breaks = RowBreak()
     sheet.row_breaks.append(Break(id=AMOUNT_FIRST_PAGE_APPLY_ROW, man=True))
     apply_amount_print_borders(sheet, last_row)
+
+
+def apply_company_format(workbook, optional_sources, final_sources):
+    cover = workbook[COVER_SHEET]
+    for first, last in (("A", "B"), ("C", "P")):
+        cover.column_dimensions.group(first, last, outline_level=0)
+        cover.column_dimensions[first].width = COMPANY_FORMAT["coverWidths"][first]
+
+    classes = {"border": Border, "fill": PatternFill, "alignment": Alignment}
+    for key, sources in (("roadEstimate", optional_sources), ("indemnity", final_sources)):
+        for source in sources:
+            sheet = workbook[source["sheet"]]
+            for address, styles in COMPANY_FORMAT[key].items():
+                for attribute, markup in styles.items():
+                    setattr(sheet[address], attribute, classes[attribute].from_tree(fromstring(markup)))
+
+    fonts = {}
+    borders = {}
+    for sheet in workbook:
+        for cell in sheet._cells.values():
+            if cell.value is None and not cell.has_style:
+                continue
+            font_id = cell._style.fontId if cell._style else 0
+            if font_id not in fonts:
+                font = copy.copy(cell.font)
+                font.name = COMPANY_FORMAT["font"]
+                font.scheme = None
+                fonts[font_id] = font
+            cell.font = fonts[font_id]
+            if not sheet.title.endswith(("_금액", "_작업량")):
+                continue
+            border_id = cell._style.borderId
+            if border_id not in borders:
+                border = copy.copy(cell.border)
+                for side in ("left", "right", "top", "bottom"):
+                    edge = getattr(border, side)
+                    if edge and edge.style == "thin" and edge.color and edge.color.type == "rgb" and edge.color.rgb == "00000000":
+                        setattr(border, side, Side(style="thin", color="FF000000"))
+                borders[border_id] = border
+            cell.border = borders[border_id]
 
 
 def configure_recalculation(workbook: openpyxl.Workbook) -> None:
@@ -2024,88 +2050,92 @@ def add_cover_summary_sheets(
     )
 
 
-def add_coefficient_sheet(workbook, result):
+def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_row):
     landscape = result.coefficient_standard == "landscape"
-    title = unique_sheet_name(workbook, "조경 적용계수" if landscape else "국토 적용계수")
-    sheet = workbook.create_sheet(title)
-    sheet.append(["기호", "적용값", "구분"])
+    for row in (2, 3):
+        for cell in sheet[row][:16]:
+            cell.value = None
+    sheet["A2"] = "환산·보정계수"
+    sheet["A3"] = "적용값"
+    sheet.cell(heading_row, 15, "개별 적용값")
     refs = {}
-    for row, (symbol, value) in enumerate(result.coefficients.items(), 2):
-        sheet.append([symbol, value, "환산계수" if symbol[0] in "①②③④⑤⑥⑦⑧" else "보정계수"])
-        refs[symbol] = f"{quote_sheet_ref(title)}$B${row}"
-        if data := result.coefficient_formulas.get(symbol):
-            sheet.cell(row, 4, data["description"]).data_type = "s"
-            sheet.cell(row, 4).alignment = Alignment(vertical="top", wrap_text=True)
-            sheet.row_dimensions[row].height = 46
-            if formula := data.get("expression"):
-                sheet.cell(row, 2).value = formula
-        if result.coefficient_rule == "area" and symbol == "①":
-            sheet.cell(sheet.max_row, 2).value = "=ROUND(($L$2/$L$3)^IF($L$2<=$L$3,$L$4,$L$5),1)"
-        if result.coefficient_rule == "bf" and symbol == "㉯":
-            sheet.cell(sheet.max_row, 2).value = "=IF($L$2<=900,0.8,IF($L$2<=4000,1,IF($L$2<=10000,1.2,IF($L$2<=20000,1.4,IF($L$2<=40000,1.6,1.8)))))"
+    inputs = []
+    formulas = {}
+    cover_area = f"={quote_sheet_ref(COVER_SHEET)}$Q$34"
+
+    if result.coefficient_rule == "area":
+        inputs = [
+            ("사업대상지 면적 (㎡)", cover_area),
+            ("기준면적 (㎡)", 5000),
+            ("5,000㎡ 이하 승수", 0.7),
+            ("5,000㎡ 초과 승수", 0.4),
+        ]
+        formulas["①"] = "=ROUND(($Q$2/$Q$3)^IF($Q$2<=$Q$3,$Q$4,$Q$5),1)"
+    elif result.coefficient_rule == "bf":
+        inputs = [("공원시설 면적 (㎡)", result.facility_area)]
+        formulas["㉯"] = "=IF($Q$2<=900,0.8,IF($Q$2<=4000,1,IF($Q$2<=10000,1.2,IF($Q$2<=20000,1.4,IF($Q$2<=40000,1.6,1.8)))))"
+    else:
+        inputs = [
+            (data["label"], cover_area if data["projectArea"] else data["value"])
+            for data in result.coefficient_inputs
+        ]
+        formulas = {
+            symbol: expression.replace("$L$", "$Q$")
+            for symbol, data in result.coefficient_formulas.items()
+            if (expression := data.get("expression"))
+        }
+
+    for column, (symbol, value) in enumerate(result.coefficients.items(), 2):
+        group = "환산" if symbol[0] in "①②③④⑤⑥⑦⑧" else "보정"
+        sheet.cell(2, column, "조사 ①" if symbol == "①(조사)" else f"{group} {symbol}")
+        sheet.cell(3, column, formulas.get(symbol, value)).number_format = "0.####"
+        refs[symbol] = f"${get_column_letter(column)}$3"
     if landscape:
-        if result.coefficient_rule == "area":
-            for row, (label, value) in enumerate([
-                ("사업대상지 면적 (㎡)", f"={quote_sheet_ref(COVER_SHEET)}$Q$34"),
-                ("기준면적 (㎡)", 5000), ("5,000㎡ 이하 승수", 0.7), ("5,000㎡ 초과 승수", 0.4),
-            ], 2):
-                sheet.cell(row, 11, label)
-                sheet.cell(row, 12, value)
-        if result.coefficient_rule == "bf":
-            sheet["K2"] = "공원시설 면적 (㎡)"
-            sheet["L2"] = result.facility_area
-        sheet["K7"] = "적용비율"
-        sheet["L7"] = result.application_ratio
-        sheet["L7"].number_format = "0.##%"
-        sheet.column_dimensions["K"].width = 24
-        sheet.column_dimensions["L"].width = 16
-    if result.coefficient_formulas:
-        sheet["D1"] = "적용 산식"
-        sheet.column_dimensions["D"].width = 52
-    if result.coefficient_inputs:
-        sheet["K1"] = "산식 입력 기준"
-        sheet["L1"] = "적용값"
-        for row, data in enumerate(result.coefficient_inputs, 2):
-            sheet.cell(row, 11, data["label"]).data_type = "s"
-            value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34" if data["projectArea"] else data["value"]
-            sheet.cell(row, 12, value)
-        sheet.column_dimensions["K"].width = 36
-        sheet.column_dimensions["L"].width = 16
-    sheet.append([])
-    sheet.append(["원본", "조경설계 표준품셈" if landscape else "국토계획 표준품셈"])
-    sheet.append(["기준인원수", result.header_lines[0]])
+        column = len(refs) + 2
+        sheet.cell(2, column, "적용비율")
+        sheet.cell(3, column, result.application_ratio).number_format = "0.##%"
+        ratio_ref = f"${get_column_letter(column)}$3"
+
+    fill = PatternFill("solid", fgColor="FFF2CC")
+    for row in (2, 3):
+        for column in range(1, len(refs) + 2 + int(landscape)):
+            cell = sheet.cell(row, column)
+            cell.alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
+            if row == 3 and column > 1:
+                cell.fill = fill
+    for row, item in coefficient_rows:
+        symbols = item.factor_symbol.split()
+        factors = [refs[key] for key in symbols]
+        if landscape and "①" in symbols:
+            factors.append(ratio_ref)
+        override = f"O{row}"
+        product = "*".join(factors)
+        sheet[f"N{row}"] = f'=IF({override}="",IF(COUNT({",".join(factors)})={len(factors)},{product},NA()),{override})'
+        sheet[override].number_format = "0.####"
+    return inputs
+
+
+def write_workload_coefficient_sources(sheet, result, inputs):
+    if inputs:
+        sheet["P1"] = "산식 입력 기준"
+        sheet["Q1"] = "적용값"
+    for row, (label, value) in enumerate(inputs, 2):
+        sheet.cell(row, 16, label).data_type = "s"
+        sheet.cell(row, 17, value)
+    for column, width in (("O", 14), ("P", 29), ("Q", 15), ("S", 19), ("T", 64)):
+        sheet.column_dimensions[column].width = width
+    landscape = result.coefficient_standard == "landscape"
+    sources = [
+        ("원본", "조경설계 표준품셈" if landscape else "국토계획 표준품셈"),
+        ("기준인원수", result.header_lines[0]),
+    ]
     if result.coefficient_pages:
-        sheet.append(["계수 기준", "PDF " + ", ".join(map(str, result.coefficient_pages)) + "쪽"])
-    for note in result.note_lines:
-        sheet.append(["원본 주석", note])
-    for column, width in (("A", 16), ("B", 76), ("C", 16)):
-        sheet.column_dimensions[column].width = width
-    for cell in sheet[1]:
-        cell.font = Font(bold=True)
-    for row in sheet.iter_rows(min_row=2, min_col=2, max_col=2):
-        row[0].alignment = Alignment(vertical="top", wrap_text=True)
-        if row[0].data_type == "s":
-            sheet.row_dimensions[row[0].row].height = 34
-    sheet["E1"] = "기본업무"
-    sheet["F1"] = "원본 기준 단위"
-    sheet["G1"] = "계수 기호"
-    sheet["H1"] = "개별 적용값"
-    sheet["I1"] = "업무별 계수가 다른 경우 H열에 적용할 최종 곱을 입력합니다."
-    overrides = {}
-    row = 2
-    for parent in result.items:
-        for item in (parent.sub_items or [parent]):
-            if item.display_only:
-                continue
-            sheet.cell(row, 5, item.label)
-            sheet.cell(row, 6, item.unit)
-            sheet.cell(row, 7, item.factor_symbol)
-            overrides[id(item)] = f"{quote_sheet_ref(title)}$H${row}"
-            row += 1
-    for column, width in (("E", 46), ("F", 18), ("G", 16), ("H", 16), ("I", 52)):
-        sheet.column_dimensions[column].width = width
-    sheet.freeze_panes = "A2"
-    return refs, overrides, title
+        sources.append(("계수 기준", "PDF " + ", ".join(map(str, result.coefficient_pages)) + "쪽"))
+    sources.extend((symbol + " 산식", data["description"]) for symbol, data in result.coefficient_formulas.items())
+    sources.extend(("원본 주석", note) for note in result.note_lines)
+    for row, (label, text) in enumerate(sources, 2):
+        sheet.cell(row, 19, label)
+        sheet.cell(row, 20, text).data_type = "s"
 
 
 def build_workbook(
@@ -2201,9 +2231,6 @@ def build_workbook(
         )
         workload_sheet = workbook.copy_worksheet(workload_template)
         workload_sheet.title = workload_name
-        coefficient_refs, coefficient_overrides, coefficient_title = (
-            add_coefficient_sheet(workbook, result) if result.coefficients else (None, None, None)
-        )
 
         summary_row = fill_workload_sheet(
             workload_sheet,
@@ -2219,9 +2246,6 @@ def build_workbook(
             factor_override=factor_override,
             factor_formula_override=factor_formula_override,
             ratio=ratio,
-            coefficient_refs=coefficient_refs,
-            coefficient_overrides=coefficient_overrides,
-            coefficient_title=coefficient_title,
         )
         update_amount_sheet(
             amount_sheet,
@@ -2270,6 +2294,7 @@ def build_workbook(
         client_name=client_name,
         project_period=project_period,
     )
+    apply_company_format(workbook, optional_sources, final_sources)
     configure_recalculation(workbook)
     clear_personal_workbook_properties(workbook)
 
