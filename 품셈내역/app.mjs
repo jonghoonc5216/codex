@@ -1,9 +1,12 @@
-import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
-import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=ratio1';
+import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=fields1';
+import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=fields1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 import laborCatalog from './labor-rates.json' with {type:'json'};
 import { setupIndemnityEditor } from './indemnity.mjs?v=fee-preview1';
 import { roadFee, netServiceAmount, indemnityPreview } from './fee-preview.mjs?v=fee-preview1';
+import { fields, standards } from './standards.mjs';
+import { quantityPlan } from './quantity-workload.mjs';
+import { environmentPlan } from './environment-workload.mjs';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -23,12 +26,7 @@ const included = [];
 const coefficientSettings = new Map();
 const revisions = new Map();
 const catalogHashes = new Map();
-const standards = {
-  landscape: {name:'조경설계 표준품셈', pdf:'standard.pdf', data:'landscape-catalog.json'},
-  national: {name:'국토계획 표준품셈', pdf:'national-standard.pdf', data:'national-catalog.json'},
-};
-const standardButtons = [...document.querySelectorAll('[data-standard]')];
-const sourceButtons = [...document.querySelectorAll('[data-source-standard]')];
+const standardControls = ['catalog-field','catalog-document','source-field','source-document'].map(el);
 const sharedCatalogs = new Map();
 const catalogSearch = text => text.normalize('NFKC').replace(/[^a-z0-9가-힣]/gi, '').toLowerCase();
 const entryKey = (kind, entry) => JSON.stringify([kind, entry.code ?? entry.chapter, entry.title]);
@@ -43,7 +41,7 @@ function contentsError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=ratio1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=fields1', import.meta.url));
   return worker;
 }
 
@@ -72,7 +70,7 @@ function showCatalog() {
   const nodes = [];
   for (const entry of entries) {
     const key = entryKey(discipline, entry);
-    if (discipline === 'national' && entry.chapter !== chapter) {
+    if (catalog.chapters && entry.chapter !== chapter) {
       chapter = entry.chapter;
       const heading = document.createElement('p');
       heading.className = 'catalog-chapter';
@@ -83,7 +81,7 @@ function showCatalog() {
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-pressed', String(entry === selected));
-    for (const [tag, text] of [['span', entry.code ?? '제' + entry.chapter + '장'], ['span', entry.title], ['small', entry.toc + '쪽']]) {
+    for (const [tag, text] of [['span', entry.code ?? '제' + entry.chapter + '장'], ['span', entry.title], ['small', Number.isFinite(entry.toc) ? entry.toc + '쪽' : '']]) {
       const cell = document.createElement(tag);
       cell.textContent = text;
       button.append(cell);
@@ -134,14 +132,22 @@ async function previewIncluded(item) {
 }
 
 function showPreview() {
-  if (!selected) return;
+  if (!selected) {
+    el('preview-title').textContent = standards[discipline].name;
+    el('preview-meta').textContent = '품셈 원본에서 해당 공표판 전체 PDF를 등록해 주세요.';
+    for (const id of ['basis-table','quantity-table','workload-summary','basis-notes','view-pages']) el(id).hidden = true;
+    renderCoefficients();
+    return;
+  }
   const {title, rows, pages} = selected;
-  el('preview-title').textContent = title + ' 기준인원수';
-  el('preview-meta').textContent = 'PDF ' + pages.join('·') + '쪽' + (rows.length ? ' · 업무항목 ' + rows.length + '행' : '');
-  el('view-pages').href = manualURL + '#page=' + pages[0];
+  el('preview-title').textContent = title + (selected.resources ? ' 수량 산출' : ' 기준인원수');
+  el('preview-meta').textContent = (pages.length ? 'PDF ' + pages.join('·') + '쪽' : selected.code + ' 소요인력 기준') +
+    (rows.length ? ' · 업무항목 ' + rows.length + '행' : '');
+  el('view-pages').href = manualURL + (pages.length ? '#page=' + pages[0] : '');
   el('view-pages').hidden = false;
-  el('view-pages').textContent = rows.length ? '원본 표 보기' : '원본 쪽 보기';
+  el('view-pages').textContent = rows.length ? '원본 표 보기' : '원본 보기';
   el('basis-table').hidden = !rows.length;
+  el('quantity-table').hidden = !selected.resources;
   const corrections = rows.some(row => row.adjustments?.length);
   el('adjustment-heading').hidden = !corrections;
   const showWorkload = Boolean(rows.length && selected.factors && !selected.reviewOnly);
@@ -189,7 +195,9 @@ function showPreview() {
 }
 
 function manualMeta({result,file}) {
-  return (file ? '이 브라우저에 적용 · ' : '공용 원본 · ') + result.pageCount + '쪽';
+  if (result.awaitingFile) return '공표판 전체 PDF 등록 필요';
+  if (result.partial) return '공개 산출근거 · 5-5 교통성 검토';
+  return (file ? '이 브라우저에 적용 · ' : '공용 원본 · ') + (result.pageCount ? result.pageCount + '쪽' : 'HWPX');
 }
 
 function setSourceStandard(key, state) {
@@ -200,12 +208,16 @@ function setSourceStandard(key, state) {
   const {file,result} = state;
   const source = standards[key];
   const local = Boolean(file);
-  sourceManualURL = local ? URL.createObjectURL(file) : new URL(source.pdf,import.meta.url).href;
-  for (const button of sourceButtons) {
-    button.setAttribute('aria-pressed',String(button.dataset.sourceStandard === key));
-  }
+  sourceManualURL = local ? URL.createObjectURL(file)
+    : new URL(result.awaitingFile ? source.notice : result.partial ? source.reference + '#page=36' : source.pdf,import.meta.url).href;
+  updateStandardControls('source',key);
   el('view-manual').href = sourceManualURL;
+  el('view-manual').hidden = Boolean(result.awaitingFile);
+  el('manual-input').accept = source.format === 'HWPX' ? '.hwpx' : '.pdf,application/pdf';
   el('reset-manual').hidden = !local;
+  el('restore-manual').hidden = !state.previous?.file;
+  el('manual-notice').hidden = !source.notice && !source.original;
+  if (source.notice || source.original) el('manual-notice').href = source.notice ?? source.original;
   el('reanalyze-manual').hidden = !local || result.schema === 2;
   el('download-manual').hidden = !local;
   el('download-catalog').hidden = !local || result.schema !== 2;
@@ -222,8 +234,18 @@ function setSourceStandard(key, state) {
   }
   el('manual-name').textContent = local ? file.name : [result.published,source.name].filter(Boolean).join(' ');
   el('manual-meta').textContent = manualMeta(state);
-  el('manual-publish-guide').textContent = '검증한 ' + (key === 'national' ? '국토계획' : '조경설계') +
+  el('manual-publish-guide').textContent = '검증한 ' + source.name +
     ' 원본과 목차 데이터를 함께 교체합니다. 저장소 쓰기 권한이 필요합니다.';
+}
+
+function updateStandardControls(panel,key) {
+  const {field} = standards[key];
+  const documents = fields[field].documents;
+  el(panel+'-field').value = field;
+  const document = el(panel+'-document');
+  document.hidden = documents.length < 2;
+  document.replaceChildren(...documents.map(id=>new Option(standards[id].name,id)));
+  document.value = key;
 }
 
 function syncStandardEntries(key,result) {
@@ -250,11 +272,11 @@ function setContents(key, {result,file}) {
   const changed = key !== discipline;
   discipline = key;
   catalog = result;
-  manualURL = file ? URL.createObjectURL(file) : new URL(standards[key].pdf,import.meta.url).href;
-  const national = key === 'national';
-  for (const button of standardButtons) button.setAttribute('aria-pressed',String(button.dataset.standard === key));
-  el('catalog-list').classList.toggle('national',national);
-  el('catalog-query').placeholder = national ? '예: 12-6, 실시계획인가' : '예: 기본설계, BF 예비인증';
+  const source = standards[key];
+  manualURL = file ? URL.createObjectURL(file) : new URL(result.partial ? source.reference : source.pdf,import.meta.url).href;
+  updateStandardControls('catalog',key);
+  el('catalog-list').classList.toggle('national',key !== 'landscape');
+  el('catalog-query').placeholder = standards[key].query ?? '업무명이나 품셈 번호';
   if (changed) el('catalog-query').value = '';
   const entries = syncStandardEntries(key,result);
   selected = (!changed && selected && entries.get(entryKey(key, selected))) || result.entries[0];
@@ -278,7 +300,9 @@ async function sharedCatalog(key) {
     const response = await fetch(new URL(standards[key].data, import.meta.url), {cache:'no-cache'});
     if (!response.ok) throw new Error('공용 품셈 목차를 읽지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
     const result = await response.json();
-    if (!result.entries?.length) throw new Error('공용 품셈 목차에 표시할 항목이 없습니다.');
+    if (!Array.isArray(result.entries) || (!result.entries.length && !result.awaitingFile)) {
+      throw new Error('공용 품셈 목차에 표시할 항목이 없습니다.');
+    }
     sharedCatalogs.set(key, result);
   }
   return sharedCatalogs.get(key);
@@ -293,20 +317,28 @@ async function inspectManual(file) {
   status('품셈 원본 확인 중',0);
   catalogError();
   try {
-    const result = await inspectFile({kind:'catalog', standard:key, manual:file}, (message, percent) => {
+    const baseline = await sharedCatalog(key);
+    if (job !== inspectionJob) return;
+    const result = await inspectFile({kind:'catalog', standard:key, manual:file, baseline}, (message, percent) => {
       el('manual-meta').textContent = message;
       status(message, percent);
     });
     if (job !== inspectionJob) return;
     cancelInspection = undefined;
     let persistenceError = '';
+    const state = {file,result};
+    if (sourceState?.file && result.pdfHash !== sourceState.result.pdfHash) {
+      const {file:oldFile,result:oldResult} = sourceState;
+      state.previous = {file:oldFile,result:oldResult};
+    } else if (sourceState?.previous) {
+      state.previous = sourceState.previous;
+    }
     try {
       running(true,false);
-      await saveManual(key,{file,result});
+      await saveManual(key,state);
     } catch {
       persistenceError = '이 브라우저에 변경사항을 저장하지 못했습니다. 새로고침하면 이전 원본으로 돌아올 수 있습니다.';
     }
-    const state = {file,result};
     revisions.set(key,state);
     applySourceRevision(key,state);
     catalogError(persistenceError);
@@ -327,8 +359,9 @@ el('manual-input').onchange = ({target}) => {
   const file = target.files[0];
   target.value = '';
   if (!file) return;
-  if (!/\.pdf$/i.test(file.name) || !file.size || file.size > maxPdf) {
-    catalogError('50MB 이하의 ' + standards[sourceDiscipline].name + ' 전체 PDF를 선택해 주세요.');
+  const format = standards[sourceDiscipline].format ?? 'PDF';
+  if (!file.name.toLowerCase().endsWith('.' + format.toLowerCase()) || !file.size || file.size > maxPdf) {
+    catalogError('50MB 이하의 ' + standards[sourceDiscipline].name + ' 전체 ' + format + '를 선택해 주세요.');
     return;
   }
   inspectManual(file);
@@ -359,6 +392,7 @@ async function loadCatalog(key) {
     status('변환 준비됨',0);
   } catch (error) {
     contentsError(error.message);
+    updateStandardControls('catalog',discipline);
     if (!selected) el('preview-meta').textContent = '품셈 목차를 읽지 못했습니다.';
   } finally {
     catalogPending = false;
@@ -366,35 +400,45 @@ async function loadCatalog(key) {
   }
 }
 
-async function loadSourceStandard(key, reset=false) {
+async function loadSourceStandard(key, action) {
   if (busy || catalogPending || sourcePending) return;
   sourcePending = true;
   updateAvailability();
   catalogError();
   try {
-    if (reset) {
+    if (action === 'reset') {
       const result = await sharedCatalog(key);
       await deleteManual(key);
       revisions.set(key,null);
       applySourceRevision(key,{result});
+    } else if (action === 'restore') {
+      const {file,result,previous} = sourceState;
+      const state = {...previous,previous:{file,result}};
+      await saveManual(key,state);
+      revisions.set(key,state);
+      applySourceRevision(key,state);
     } else {
       setSourceStandard(key,await readStandardSource(key));
     }
   } catch (error) {
     catalogError(error.message);
+    updateStandardControls('source',sourceDiscipline);
   } finally {
     sourcePending = false;
     updateAvailability();
   }
 }
 
-for (const button of standardButtons) button.onclick = () => {
-  if (button.dataset.standard !== discipline || !catalog) loadCatalog(button.dataset.standard);
-};
-for (const button of sourceButtons) button.onclick = () => {
-  if (button.dataset.sourceStandard !== sourceDiscipline || !sourceState) loadSourceStandard(button.dataset.sourceStandard);
-};
-el('reset-manual').onclick = () => loadSourceStandard(sourceDiscipline,true);
+for (const [panel,load] of [['catalog',loadCatalog],['source',loadSourceStandard]]) {
+  const field = el(panel+'-field');
+  field.replaceChildren(...Object.entries(fields).map(([id,{label}])=>new Option(label,id)));
+  field.onchange = () => load(fields[field.value].documents[0]);
+  const document = el(panel+'-document');
+  document.onchange = () => load(document.value);
+  updateStandardControls(panel,'landscape');
+}
+el('reset-manual').onclick = () => loadSourceStandard(sourceDiscipline,'reset');
+el('restore-manual').onclick = () => loadSourceStandard(sourceDiscipline,'restore');
 el('reanalyze-manual').onclick = () => inspectManual(sourceState.file);
 el('catalog-query').oninput = showCatalog;
 
@@ -467,6 +511,10 @@ function refreshFactorOutputs() {
   scheduleFeePreview();
   const area = projectAreaValue();
   el('linked-area').value = area == null ? '–' : numberFormat.format(area);
+  if (selected?.resources) {
+    renderQuantityPreview(readQuantity({entry:selected,kind:discipline},area));
+    return;
+  }
   if (!selected?.factors || selected.reviewOnly) return;
   const calculation = sectionFactors({entry:selected,kind:discipline},area);
   refreshWorkload(calculation);
@@ -582,7 +630,7 @@ function renderCoefficients() {
     field.value = settings.values[key] ?? initial;
     field.onchange = () => {
       settings.values[key] = field.value;
-      if (key === 'site' || discipline === 'national') {
+      if (key === 'site' || discipline === 'national' || key === 'harbor') {
         if (key === 'site') delete settings.values.difficulty;
         renderCoefficients();
         el('coefficient-inputs').querySelector('[data-coefficient="' + key + '"]')?.focus({preventScroll:true});
@@ -594,9 +642,18 @@ function renderCoefficients() {
     addFactorField(label,key,field);
   };
   const difficultyOptions = levels => (levels ?? []).map(({label},index) => [String(index),label]);
+  const automatic = entry?.factors && appliedFactorPlan(discipline,entry,settings.values,projectAreaValue());
   let guidance = '원본 기준을 펼쳐 이 항목의 계수를 확인하고 적용값을 입력하세요.';
   if (entry?.reviewOnly) {
     guidance = entry.reviewOnly;
+  } else if (entry?.resources) {
+    const calculation = readQuantity({entry,kind:discipline},projectAreaValue());
+    for (const field of calculation.fields) {
+      if (field.area || field.automatic || field.derived) output(field.label,field.key,field.value == null ? '–' : numberFormat.format(field.value));
+      else if (field.choices) select(field.label,field.key,field.choices,String(field.initial ?? ''));
+      else number(field.label,field.key,String(field.initial ?? ''));
+    }
+    guidance = entry.guidance;
   } else if (entry?.rule === 'area') {
     output('기준면적 (㎡)','baseArea','5,000');
     output('승수','exponent');
@@ -613,8 +670,8 @@ function renderCoefficients() {
     select('업무 난이도 ㉮','difficulty',difficultyOptions(bfDifficulty));
     output('난이도 보정계수 ㉮','difficultyFactor');
     guidance = '공원시설 면적은 단위공원 한 곳의 시설면적입니다.';
-  } else if (discipline === 'national' && entry?.factors) {
-    const plan = nationalPlan(entry,catalog.pdfHash,settings.values,projectAreaValue());
+  } else if (automatic) {
+    const plan = automatic;
     for (const control of plan.controls) {
       if (control.choices) select(control.label,control.key,control.choices,control.value);
       else number(control.label,control.key,'',control.integer);
@@ -657,6 +714,12 @@ function calculationError(item, key, label) {
   return error;
 }
 
+function appliedFactorPlan(kind,entry,values,projectArea) {
+  const hash = catalogHashes.get(kind);
+  if (kind === 'national') return nationalPlan(entry,hash,values,projectArea);
+  return environmentPlan(kind,entry,hash,values,projectArea);
+}
+
 function sectionFactors(item, projectArea) {
   const {entry,kind} = item;
   const {values,useAlternative} = factorSettings(kind,entry);
@@ -664,7 +727,7 @@ function sectionFactors(item, projectArea) {
   let missing;
   let facilityArea;
   let exponent;
-  let plan;
+  const plan = appliedFactorPlan(kind,entry,values,projectArea);
   const set = (symbol,value,key,label) => {
     coefficients[symbol] = value;
     if (value == null) missing ??= [key,label];
@@ -685,8 +748,7 @@ function sectionFactors(item, projectArea) {
     Object.assign(coefficients,{'①':1,'㉮':difficulty?.factor,'㉯':areaFactor});
     if (areaFactor == null) missing = ['facilityArea','공원시설 면적'];
     else if (!difficulty) missing = ['difficulty','업무 난이도'];
-  } else if (kind === 'national') {
-    plan = nationalPlan(entry,catalogHashes.get(kind),values,projectArea);
+  } else if (plan) {
     for (const result of plan.results) {
       set(result.symbol,result.value,result.missing ?? result.symbol,plan.labels.get(result.missing) ?? result.label);
     }
@@ -703,12 +765,42 @@ function sectionFactors(item, projectArea) {
 
 function sectionFor(item, projectArea) {
   const {entry,kind} = item;
+  if (entry.resources) {
+    const plan = readQuantity(item,projectArea);
+    if (plan.missing) throw calculationError(item,plan.missing.key,plan.missing.label);
+    return {kind,title:entry.title,pages:entry.pages,notes:entry.notes,
+      quantityPlan:{fields:plan.fields,rows:entry.resources}};
+  }
   if (!entry.factors) throw calculationError(item,'saved');
   const {coefficients,ratio,facilityArea,useAlternative,missing,plan} = sectionFactors(item,projectArea);
   if (missing) throw calculationError(item,...missing);
   return {title:entry.title,kind,rule:entry.rule,rows:entry.rows,notes:entry.notes ?? [],
     pages:entry.pages,factorPages:entry.factorPages,coefficients,ratio,
-    rounding:entry.rounding,facilityArea,nationalCalculation:plan && nationalWorksheet(plan),useAlternative};
+    rounding:entry.rounding,facilityArea,nationalCalculation:plan && (plan.workbook ?? nationalWorksheet(plan)),useAlternative};
+}
+
+function readQuantity({entry,kind},area) {
+  const {values} = factorSettings(kind,entry);
+  const year = input('labor_year').value;
+  const construction = labels.map((_,index)=>numeric(input('rate'+index)?.value) ?? rates[year]?.rates[index]);
+  return quantityPlan(entry,values,area,construction);
+}
+
+function renderQuantityPreview({rows,total,subtotal,fields}) {
+  const display = value => value == null ? '–' : typeof value === 'number' ? numberFormat.format(value) : value;
+  el('quantity-rows').replaceChildren(...rows.map(row=>{
+    const tr = document.createElement('tr');
+    for (const value of [row.label,row.rateLabel,row.unit,row.basis,row.units,row.rate,row.amount]) {
+      tr.insertCell().textContent = display(value);
+    }
+    return tr;
+  }));
+  el('quantity-total').textContent = display(total);
+  el('quantity-subtotal').textContent = display(subtotal);
+  for (const field of fields) {
+    const output = el('coefficient-inputs').querySelector('output[data-coefficient="' + field.key + '"]');
+    if (output) output.value = display(field.value);
+  }
 }
 
 function applyGrouping(field) {
@@ -762,7 +854,7 @@ function rateInputs() {
     field.value = numberFormat.format(record.rates[i]);
     field.addEventListener('input', () => {
       applyGrouping(field);
-      scheduleFeePreview();
+      refreshFactorOutputs();
     });
     label.append(field);
     return label;
@@ -771,7 +863,11 @@ function rateInputs() {
   const notice = el('labor-notice');
   notice.hidden = !record.source;
   if (record.source) notice.href = record.source;
-  scheduleFeePreview();
+  refreshFactorOutputs();
+}
+
+function sectionRates(kind, construction) {
+  return standards[kind].wage === 'environment' ? rates[input('labor_year').value]?.environment : construction;
 }
 el('labor-year').addEventListener('change', rateInputs);
 setRateYear(rates['2027'] ? '2027' : laborYears()[0]);
@@ -791,7 +887,8 @@ function readRateUpdate(catalog) {
   for (const [year,record] of entries) {
     if (!/^20\d{2}$/.test(year) || !/^20\d{2}-\d{2}-\d{2}$/.test(record?.effective) ||
         !record.effective.startsWith(year + '-') || !Number.isFinite(Date.parse(record.effective)) ||
-        record.rates?.length !== labels.length || !record.rates.every(value=>Number.isSafeInteger(value) && value > 0)) {
+        [record.rates,record.environment].some(list=>list?.length !== labels.length ||
+          !list.every(value=>Number.isSafeInteger(value) && value > 0))) {
       throw new Error('노임단가 적용연도 또는 금액을 확인할 수 없습니다.');
     }
     if (record.source) {
@@ -996,7 +1093,7 @@ const indemnityOptions = setupIndemnityEditor(()=>{
 });
 
 function workloadDigits({entry,kind}) {
-  return kind === 'landscape' && entry.rounding === 1 ? 1 : 2;
+  return entry.rounding === 1 ? 1 : 2;
 }
 
 function readDesignFee() {
@@ -1056,11 +1153,12 @@ function readIndemnityAmounts(options,design) {
   });
   const amounts = included.map((item,index)=>{
     if (options.groups[index] === 'exclude') return 0;
+    if (item.entry.resources) return readQuantity(item,area).total;
     if (!item.entry.factors || item.entry.reviewOnly) return null;
     const calculation = sectionFactors(item,area);
     if (calculation.missing) return null;
     const workload = appliedWorkload(item.entry.rows,{...calculation,digits:workloadDigits(item)});
-    return netServiceAmount(workload,rates);
+    return netServiceAmount(workload,sectionRates(item.kind,rates) ?? []);
   });
   if (input('optional').value) amounts.push(design?.amount ?? null);
   return amounts;
@@ -1132,9 +1230,10 @@ function updateAvailability() {
   const changingStandard = initializing || catalogPending || sourcePending;
   el('convert').disabled = busy || changingStandard || checkingRates;
   el('edit-rates').disabled = busy || checkingRates;
-  for (const button of [...standardButtons,...sourceButtons]) button.disabled = busy || changingStandard;
+  for (const control of standardControls) control.disabled = busy || changingStandard;
   el('choose-manual').disabled = busy || changingStandard;
   el('reset-manual').disabled = busy || changingStandard;
+  el('restore-manual').disabled = busy || changingStandard;
 }
 
 function running(value, cancelable = true) {
@@ -1163,7 +1262,14 @@ form.onsubmit = async ev => {
       throw new Error('품셈 목차에서 엑셀에 포함할 항목을 체크해 주세요.');
     }
     const projectArea = readNumber('project_area', '사업면적', {empty:true});
-    const sections = included.map(item => sectionFor(item,projectArea));
+    const sections = included.map(item => {
+      const section = sectionFor(item,projectArea);
+      if (standards[item.kind].wage === 'environment') {
+        section.laborRates = sectionRates(item.kind);
+        if (!section.laborRates) throw new Error('선택한 적용연도의 환경부문 노임단가가 없습니다.');
+      }
+      return section;
+    });
     const settings = options(projectArea);
     const start = Date.now();
     el('elapsed').textContent = '00:00';

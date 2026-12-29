@@ -1,4 +1,4 @@
-"""Publish the construction-sector wages from the association's ETIS notice."""
+"""Publish the construction and environment wages from the association's ETIS notice."""
 
 import argparse
 import json
@@ -74,21 +74,24 @@ def construction_rates(workbook, notice_year, source):
         header = survey_year(sheet.cell_value(1, column))
         if header:
             year = header
-        if year is None or year < 2022 or str(sheet.cell_value(2, column)).strip() != "건설":
+        sector = {"건설": "rates", "환경": "environment"}.get(str(sheet.cell_value(2, column)).strip())
+        if year is None or year < 2022 or not sector:
             continue
         values = [sheet.cell_value(row, column) for row in range(3, 11)]
         if any(type(value) not in (int, float) or not 1 <= value <= 10_000_000 or value != int(value) for value in values):
-            raise ValueError("건설부문 기술등급별 일 노임단가가 올바르지 않습니다.")
+            raise ValueError("건설·환경부문 기술등급별 일 노임단가가 올바르지 않습니다.")
         # The annual table is labeled by survey year. The published rates apply from the following January.
         effective_year = str(year + 1)
-        if effective_year in results:
-            raise ValueError("한 해의 건설부문 열이 중복되었습니다.")
-        results[effective_year] = {
+        record = results.setdefault(effective_year, {
             "effective": f"{effective_year}-01-01",
-            "rates": [int(value) for value in values],
             "source": source,
-        }
-    if not results or int(max(results)) != notice_year + 1:
+        })
+        if sector in record:
+            raise ValueError("한 해의 기술부문 열이 중복되었습니다.")
+        record[sector] = [int(value) for value in values]
+    if not results or int(max(results)) != notice_year + 1 or any(
+        not {"rates", "environment"} <= record.keys() for record in results.values()
+    ):
         raise ValueError("공표문 조사연도와 XLS의 최신 연도가 일치하지 않습니다.")
     return results
 
@@ -103,7 +106,8 @@ def previous_catalog():
 
 
 def update(seed, previous):
-    years = {**seed["years"], **previous.get("years", {})}
+    years = {year: {**seed["years"].get(year, {}), **previous.get("years", {}).get(year, {})}
+             for year in seed["years"].keys() | previous.get("years", {}).keys()}
     checked_at = max(seed["checkedAt"], previous.get("checkedAt", ""))
     check = "unavailable"
     try:
@@ -116,11 +120,11 @@ def update(seed, previous):
             raise ValueError("공개된 적용연도보다 이전 공표가 조회되었습니다.")
         for effective, record in verified.items():
             earlier = years.get(effective, {})
-            if not earlier.get("source") or earlier.get("rates") != record["rates"] or effective == max(verified):
+            if any(earlier.get(sector) != record[sector] for sector in ("rates", "environment")) or not earlier.get("source") or effective == max(verified):
                 years[effective] = record
         checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         check = "verified"
-        print(f"ETIS 건설부문 최신 공표: {year + 1}년 적용")
+        print(f"ETIS 건설·환경부문 최신 공표: {year + 1}년 적용")
     except (OSError, ValueError, ImportError) as error:
         print(f"기존 검증 자료 유지: {error}")
     return {"checkedAt": checked_at, "check": check, "years": years}

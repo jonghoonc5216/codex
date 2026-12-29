@@ -5,7 +5,7 @@ from converter import normalize_text
 
 NUMBER = re.compile(r"(?:\d[\d,]*(?:\.\d+)?)")
 CONVERSION = "①②③④⑤⑥⑦⑧"
-CORRECTION = "㉮㉯㉰㉱"
+CORRECTION = "㉮㉯㉰㉱㉲㉳㉴㉵"
 MARKS = {"●", "○", "◯"}
 FACTOR_HEADING = re.compile(r"^[마바사]\s*\.\s*(?:환산계수|보정계수)")
 FOOTER = re.compile(r"-\s*(\d+)\s*-")

@@ -64,7 +64,7 @@ function adjustedRow(row, {kind,coefficients,ratio,useAlternative}, scale) {
     basis[row.alternative] = null;
   }
   const factors = symbols.map(symbol=>coefficients[symbol]);
-  if (kind === 'national' || symbols.includes('①')) factors.push(ratio);
+  if ((kind && kind !== 'landscape') || symbols.includes('①')) factors.push(ratio);
   if (!factors.every(Number.isFinite)) return {pending:true,basis};
   const factor = factors.reduce((product,value)=>product * value,1);
   // Sum rounded grade values, the same order of operations as the Excel sheet.

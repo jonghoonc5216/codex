@@ -46,8 +46,7 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 #catalog-order h2{font-size:.93rem;white-space:nowrap}
 #catalog-order .count{margin-left:2px;padding-inline:5px}
 .source-name{font-weight:700;overflow-wrap:anywhere}
-.standards{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
-.standards button[aria-pressed="true"]{color:var(--green);background:#e5f0df;border-color:#a5bea2;font-weight:700}
+#catalog-field,#source-field,.standard-document{margin-bottom:8px;width:100%}
 .subtle{color:var(--muted);font-size:.8rem;margin-top:5px}
 .source-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .source-actions .button,.source-actions button{font-size:.79rem}
@@ -55,7 +54,6 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .publish summary{cursor:pointer}
 #catalog-error,#template-error{margin-top:10px;color:var(--accent);overflow-wrap:anywhere}
 #contents-error{margin-top:8px;color:var(--accent);overflow-wrap:anywhere}
-#manual-panel .standards button{min-height:34px;padding-inline:5px;font-size:.8rem}
 #catalog-list{display:grid;gap:6px}
 .catalog-option{display:grid;grid-template-columns:24px minmax(0,1fr);gap:3px;align-items:stretch}
 .catalog-include{display:grid;place-items:center;cursor:pointer}

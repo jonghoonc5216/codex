@@ -8,7 +8,7 @@
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
   <link rel="stylesheet" href="./style.css?v=company-format1">
-  <script type="module" src="./app.mjs?v=ratio1"></script>
+  <script type="module" src="./app.mjs?v=fields1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -33,10 +33,8 @@
           </section>
           <section class="sheet catalog-panel" id="contents-panel">
             <h2 id="catalog-heading" tabindex="-1">품셈 목차</h2>
-            <div class="standards" role="group" aria-label="품셈 종류">
-              <button type="button" data-standard="landscape" aria-pressed="true" disabled>조경설계</button>
-              <button type="button" data-standard="national" aria-pressed="false" disabled>국토계획</button>
-            </div>
+            <select id="catalog-field" aria-label="품셈 목차 분야" disabled></select>
+            <select id="catalog-document" class="standard-document" aria-label="목차에 표시할 품셈" hidden disabled></select>
             <label id="catalog-search">목차 검색<input id="catalog-query" type="search" placeholder="예: 기본설계, BF 예비인증"></label>
             <nav id="catalog-list" aria-label="품셈 목차"></nav>
             <p id="catalog-empty" class="subtle" hidden>검색 결과가 없습니다.</p>
@@ -90,6 +88,16 @@
                 <span id="workload-total-label">적용 작업량 합계</span> <strong id="workload-total">–</strong> 인·일
                 <span id="workload-state"></span>
               </p>
+            </div>
+            <div class="table-view" id="quantity-table" tabindex="0" role="region" aria-label="작업량과 비용 산출" hidden>
+              <table>
+                <thead><tr><th>작업</th><th>구분</th><th>단위</th><th>기준량</th><th>적용량</th><th>단가 (원)</th><th>금액 (원)</th></tr></thead>
+                <tbody id="quantity-rows"></tbody>
+                <tfoot>
+                  <tr><th colspan="6">품셈 항목 합계 (원)</th><td id="quantity-subtotal">–</td></tr>
+                  <tr><th colspan="6">산출 합계 (원)</th><td id="quantity-total">–</td></tr>
+                </tfoot>
+              </table>
             </div>
             <div class="table-view" id="basis-table" tabindex="0" role="region" aria-label="선택 항목 기준인원수와 적용 작업량">
               <table>
@@ -171,10 +179,8 @@
             </section>
             <section class="sheet catalog-panel" id="manual-panel">
               <h2>품셈 원본</h2>
-              <div class="standards" role="group" aria-label="품셈 원본 종류">
-                <button type="button" data-source-standard="landscape" aria-pressed="true" disabled>조경설계</button>
-                <button type="button" data-source-standard="national" aria-pressed="false" disabled>국토계획</button>
-              </div>
+              <select id="source-field" aria-label="품셈 원본 분야" disabled></select>
+              <select id="source-document" class="standard-document" aria-label="관리할 품셈 원본" hidden disabled></select>
               <p id="manual-name" class="source-name" aria-live="polite">2024 조경설계 표준품셈</p>
               <p id="manual-meta" class="subtle"></p>
               <div class="source-actions">
@@ -183,6 +189,8 @@
                 <button type="button" id="reanalyze-manual" hidden>저장 원본 다시 확인</button>
                 <a class="button" id="view-manual" href="./standard.pdf" target="_blank" rel="noopener">원본 보기</a>
                 <button type="button" id="reset-manual" hidden>공용 원본으로 복원</button>
+                <button type="button" id="restore-manual" hidden>직전 검증본 복원</button>
+                <a class="button" id="manual-notice" target="_blank" rel="noopener" hidden>공표 원문</a>
               </div>
               <details class="publish" id="publish-manual">
                 <summary>팀 공용 원본 관리</summary>

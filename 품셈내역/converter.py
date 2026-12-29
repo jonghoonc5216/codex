@@ -109,6 +109,9 @@ class ExtractResult:
     facility_area: float | None = None
     application_ratio: float = 1.0
     workload_digits: int = 2
+    labor_rates: list[float] | None = None
+    labor_sector: str = "건설"
+    quantity_plan: dict | None = None
 
 
 def normalize_text(value: object) -> str:
@@ -1251,6 +1254,7 @@ def configure_amount_static_area(
     row_styles: dict[str, dict[str, object]],
     labor_rates: list[float | None] | None = None,
     labor_rate_year: int | None = None,
+    labor_sector: str = "건설",
 ) -> None:
     for column, width in AMOUNT_COLUMN_WIDTHS.items():
         sheet.column_dimensions[column].width = width
@@ -1342,7 +1346,7 @@ def configure_amount_static_area(
     )
 
     rate_year = labor_rate_year if labor_rate_year is not None else 2026
-    sheet["O3"] = f"■ 엔지니어링 노임단가({rate_year}년_건설)"
+    sheet["O3"] = f"■ 엔지니어링 노임단가({rate_year}년_{labor_sector})"
     sheet["O4"] = "구   분"
     sheet["P4"] = "노  무  비"
     sheet["Q4"] = "비   고"
@@ -1551,7 +1555,8 @@ def update_amount_sheet(
         "labor4": snapshot_row_style(sheet, 51 if sheet.max_row >= 51 else 36 if sheet.max_row >= 36 else 22),
         "blank": snapshot_row_style(sheet, 43 if sheet.max_row >= 43 else 28 if sheet.max_row >= 28 else find_amount_blank_style_row(sheet)),
     }
-    configure_amount_static_area(sheet, title, row_styles, labor_rates=labor_rates, labor_rate_year=labor_rate_year)
+    configure_amount_static_area(sheet, title, row_styles, labor_rates=labor_rates, labor_rate_year=labor_rate_year,
+                                 labor_sector=result.labor_sector)
     last_row = rebuild_amount_dynamic_area(sheet, new_workload_name, result.amount_entries, row_styles)
 
     sheet.print_area = f"A1:M{last_row}"
@@ -2057,7 +2062,7 @@ def add_cover_summary_sheets(
 
 
 def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_row):
-    national = result.coefficient_standard == "national"
+    whole_section = result.coefficient_standard != "landscape"
     for row in (2, 3):
         for cell in sheet[row][:16]:
             cell.value = None
@@ -2092,7 +2097,8 @@ def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_
             if (expression := data.get("expression"))
         }
 
-    for column, (symbol, value) in enumerate(result.coefficients.items(), 2):
+    coefficient_columns = (*range(2, 14), *range(21, 29))
+    for column, (symbol, value) in zip(coefficient_columns, result.coefficients.items()):
         group = "환산" if symbol[0] in "①②③④⑤⑥⑦⑧" else "보정"
         sheet.cell(2, column, "조사 ①" if symbol == "①(조사)" else f"{group} {symbol}")
         sheet.cell(3, column, formulas.get(symbol, value)).number_format = "0.0"
@@ -2101,13 +2107,13 @@ def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_
     sheet["N3"] = result.application_ratio
     sheet["N3"].number_format = "0.0%"
     for row in (2, 3):
-        for column in (*range(1, len(refs) + 2), 14):
+        for column in (1,14,*coefficient_columns[:len(refs)]):
             cell = sheet.cell(row, column)
             cell.alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
     for row, item in coefficient_rows:
         symbols = item.factor_symbol.split()
         factors = [refs[key] for key in symbols]
-        if national or "①" in symbols:
+        if whole_section or "①" in symbols:
             factors.append("$N$3")
         override = f"O{row}"
         product = "*".join(factors)
@@ -2127,7 +2133,7 @@ def write_workload_coefficient_sources(sheet, result, inputs):
         sheet.column_dimensions[column].width = width
     landscape = result.coefficient_standard == "landscape"
     sources = [
-        ("원본", "조경설계 표준품셈" if landscape else "국토계획 표준품셈"),
+        ("원본", result.pdf_path.stem),
         ("기준인원수", result.header_lines[0]),
     ]
     if result.coefficient_pages:
@@ -2137,6 +2143,85 @@ def write_workload_coefficient_sources(sheet, result, inputs):
     for row, (label, text) in enumerate(sources, 2):
         sheet.cell(row, 19, label)
         sheet.cell(row, 20, text).data_type = "s"
+
+
+def fill_quantity_sheet(sheet, result):
+    plan = result.quantity_plan
+    sheet["A1"] = result.pdf_path.stem
+    sheet["A1"].data_type = "s"
+    sheet.merge_cells("A1:G1")
+    sheet["A2"] = "산출 합계"
+    sheet["A3"] = f"원본 기준 {result.header_lines[0]}"
+    sheet["I1"] = "산정 입력"
+    sheet["J1"] = "적용값"
+    refs = {}
+    for row, field in enumerate(plan["fields"], 2):
+        sheet.cell(row, 9, field["label"]).data_type = "s"
+        if field.get("area"):
+            value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34"
+        elif field.get("derived") == "survey-area":
+            value = f'=ROUND(MAX(0.9,0.8+20000/{refs["area"]}),2)'
+        elif field.get("derived") == "traffic-area":
+            value = f'=(MAX({refs["area"]},30000)/100000)^0.6'
+        else:
+            value = field["value"]
+        sheet.cell(row, 10, value).number_format = "#,##0.######"
+        refs[field["key"]] = f"$J${row}"
+    for column, heading in enumerate(("업무", "노무·재료·장비", "단위", "기준량", "적용량", "단가 (원)", "금액 (원)"), 1):
+        cell = sheet.cell(5, column, heading)
+        cell.fill = copy.copy(WORKLOAD_CONTEXT_FILL)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        set_font_style(cell,bold=True)
+    for row, item in enumerate(plan["rows"], 6):
+        for column, key in ((1,"label"),(2,"rateLabel"),(3,"unit")):
+            sheet.cell(row, column, item[key]).data_type = "s"
+        sheet[f"D{row}"] = item["basis"]
+        factors = [f"D{row}", refs["ratio"] + "/100"]
+        if item.get("quantity"):
+            factors.append(refs[item["quantity"]])
+        factors.extend(refs[key] for key in item.get("corrections", []))
+        sheet[f"E{row}"] = f'=ROUND({"*".join(factors)}/{item.get("divisor", 1)},6)'
+        sheet[f"F{row}"] = "=" + refs["rate-" + item["rateKey"]]
+        sheet[f"G{row}"] = f"=ROUND(E{row}*F{row},0)"
+        for column in "DE":
+            sheet[f"{column}{row}"].number_format = "#,##0.######"
+        for column in "FG":
+            sheet[f"{column}{row}"].number_format = "#,##0"
+        sheet[f"A{row}"].alignment = Alignment(wrap_text=True, vertical="center")
+    end = 5 + len(plan["rows"])
+    subtotal = end + 1
+    sheet.cell(subtotal,1,"품셈 항목 합계")
+    sheet[f"G{subtotal}"] = f"=SUM(G6:G{end})"
+    last = subtotal
+    if "overhead" in refs and "technical" in refs:
+        sheet.cell(last+1,1,"제경비")
+        sheet.cell(last+2,1,"기술료")
+        sheet[f"G{last+1}"] = f'=ROUNDDOWN(G{subtotal}*{refs["overhead"]}/100,0)'
+        sheet[f"G{last+2}"] = f'=ROUNDDOWN((G{subtotal}+G{last+1})*{refs["technical"]}/100,0)'
+        last += 2
+    if "direct-expenses" in refs:
+        last += 1
+        sheet.cell(last,1,"별도 직접경비")
+        sheet[f"G{last}"] = f'=ROUND({refs["direct-expenses"]},0)'
+    sheet["G2"] = f"=SUM(G{subtotal}:G{last})"
+    for row in range(subtotal,last+1):
+        sheet[f"G{row}"].number_format = "#,##0"
+    sheet["G2"].number_format = "#,##0"
+    for row, note in enumerate(result.note_lines, last + 1):
+        sheet.cell(row,1,note).data_type = "s"
+        sheet.merge_cells(start_row=row,start_column=1,end_row=row,end_column=7)
+        sheet.cell(row,1).alignment = Alignment(wrap_text=True, vertical="center")
+        sheet.row_dimensions[row].height = 32
+    for column, width in zip("ABCDEFGHIJ",(43,21,10,13,13,15,16,3,38,15),strict=True):
+        sheet.column_dimensions[column].width = width
+    sheet.freeze_panes = "D6"
+    sheet.print_title_rows = "5:5"
+    sheet.print_area = f"A1:G{last + len(result.note_lines)}"
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
 
 
 def build_workbook(
@@ -2220,6 +2305,11 @@ def build_workbook(
         amount_name = make_numbered_sheet_name(workbook, sheet_index, base, "_금액")
         workload_name = make_numbered_sheet_name(workbook, sheet_index, base, "_작업량")
 
+        if result.quantity_plan:
+            fill_quantity_sheet(workbook.create_sheet(amount_name), result)
+            summary_sources.append({"sheet": amount_name, "title_cell": "A1", "amount_cell": "G2"})
+            continue
+
         amount_sheet = workbook.copy_worksheet(amount_template)
         amount_sheet.title = amount_name
         amount_sheet_names.append(amount_name)
@@ -2256,7 +2346,7 @@ def build_workbook(
             template_summary_row=template_summary_row,
             title=amount_display_title(amount_name),
             result=result,
-            labor_rates=labor_rates,
+            labor_rates=result.labor_rates if result.labor_rates is not None else labor_rates,
             labor_rate_year=labor_rate_year,
         )
         report(
