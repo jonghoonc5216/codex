@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=indemnity1">
-  <script type="module" src="./app.mjs?v=indemnity1"></script>
+  <link rel="stylesheet" href="./style.css?v=fee-preview1">
+  <script type="module" src="./app.mjs?v=fee-preview1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -138,6 +138,7 @@
                 <label id="construction" hidden>공사비 (부가세 포함, 원)<input name="construction_cost" inputmode="numeric"></label>
                 <a id="road-standard" href="https://www.law.go.kr/LSW/flDownload.do?flSeq=171715195#page=14" class="subtle reference-link" target="_blank" rel="noopener" hidden>도로요율 원본 기준</a>
               </div>
+              <div id="design-fee-preview" class="fee-preview" aria-live="polite" hidden></div>
             </section>
             <section class="sheet catalog-panel" id="indemnity-panel">
               <h2>손해배상공제 수수료</h2>
@@ -146,6 +147,7 @@
                 <button type="button" id="edit-indemnity" aria-haspopup="dialog">공제요율 업데이트</button>
               </div>
               <p id="indemnity-status" class="subtle" role="status"></p>
+              <div id="indemnity-preview" class="fee-preview" aria-live="polite"></div>
             </section>
             <section class="sheet catalog-panel" id="labor-panel">
               <h2>노임단가</h2>
@@ -223,6 +225,7 @@
 </main>
 <dialog id="indemnity-dialog" aria-labelledby="indemnity-dialog-title">
   <h2 id="indemnity-dialog-title">손해배상공제 수수료</h2>
+  <div id="indemnity-draft-preview" class="fee-preview" aria-live="polite"></div>
   <form id="indemnity-settings-form" hidden>
     <div id="indemnity-subjects" class="fields"></div>
     <div id="indemnity-project-fields" class="fields"></div>

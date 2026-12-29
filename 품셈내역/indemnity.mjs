@@ -20,7 +20,7 @@ export function validIndemnityRates(profile) {
   });
 }
 
-export function setupIndemnityEditor(subjects) {
+export function setupIndemnityEditor(subjects, changed, previewDraft) {
   const el = id=>document.getElementById(id);
   const dialog = el('indemnity-dialog');
   const rateForm = el('indemnity-rate-form');
@@ -40,6 +40,7 @@ export function setupIndemnityEditor(subjects) {
     // The verified built-in rates are also available with browser storage disabled.
   }
   const groupFor = item=>classes.get(item.key) ?? defaultIndemnityGroup(item.title);
+  const options = () => ({profile,edited,settings,groups:subjects().map(groupFor)});
 
   function renderStatus(message) {
     el('indemnity-status').textContent = message ?? (edited ? '이 브라우저의 수정 요율' : '관람집회시설 기준');
@@ -96,17 +97,47 @@ export function setupIndemnityEditor(subjects) {
     ]));
   }
 
+  function readRateForm() {
+    const value = name=>rateForm.elements.namedItem(name).valueAsNumber;
+    return Object.fromEntries(Object.keys(groups).map(key=>[key,{
+      rates:bounds.map((_,index)=>[value(key+'-'+index+'-0'),value(key+'-'+index+'-1')]),
+      years:value(key+'-years'),stage2:value(key+'-stage2'),
+    }]));
+  }
+
+  function readSettingsForm() {
+    const optionalNumber = (key,name) => {
+      const field = settingsForm.elements.namedItem(key+'-'+name);
+      return field.value === '' ? null : field.valueAsNumber;
+    };
+    return {
+      settings:Object.fromEntries(Object.keys(groups).map(key=>[key,{
+        days:optionalNumber(key,'days'),quote:optionalNumber(key,'quote'),
+      }])),
+      groups:activeSubjects.map((_,index)=>settingsForm.elements.namedItem('subject-'+index).value),
+    };
+  }
+
+  function renderDraft() {
+    const active = rateForm.hidden ? settingsForm : rateForm;
+    if (active.matches(':invalid')) previewDraft(null);
+    else if (active === rateForm) previewDraft({...options(),profile:readRateForm()});
+    else previewDraft({...options(),...readSettingsForm()});
+  }
+
   function openRates(rates) {
     settingsForm.hidden = rates;
     rateForm.hidden = !rates;
     el('indemnity-dialog-title').textContent = rates ? '손해배상공제 요율 업데이트' : '손해배상공제 산정 설정';
     if (rates) renderRates();
     else renderSettings();
+    renderDraft();
     dialog.showModal();
   }
 
   el('show-indemnity').onclick = ()=>openRates(false);
   el('edit-indemnity').onclick = ()=>openRates(true);
+  rateForm.oninput = settingsForm.oninput = renderDraft;
   for (const button of dialog.querySelectorAll('[data-close]')) button.onclick = ()=>dialog.close();
   el('reset-indemnity').onclick = () => {
     let message;
@@ -119,14 +150,12 @@ export function setupIndemnityEditor(subjects) {
     edited = false;
     renderRates();
     renderStatus(message);
+    renderDraft();
+    changed();
   };
   rateForm.onsubmit = event => {
     event.preventDefault();
-    const value = name=>rateForm.elements.namedItem(name).valueAsNumber;
-    profile = Object.fromEntries(Object.keys(groups).map(key=>[key,{
-      rates:bounds.map((_,index)=>[value(key+'-'+index+'-0'),value(key+'-'+index+'-1')]),
-      years:value(key+'-years'),stage2:value(key+'-stage2'),
-    }]));
+    profile = readRateForm();
     edited = true;
     try {
       localStorage.setItem(storageKey,JSON.stringify(profile));
@@ -135,21 +164,18 @@ export function setupIndemnityEditor(subjects) {
       renderStatus('수정 요율은 이 화면에만 적용했습니다.');
     }
     dialog.close();
+    changed();
   };
   settingsForm.onsubmit = event => {
     event.preventDefault();
+    const values = readSettingsForm();
     for (const [index,item] of activeSubjects.entries()) {
-      classes.set(item.key,settingsForm.elements.namedItem('subject-'+index).value);
+      classes.set(item.key,values.groups[index]);
     }
-    for (const key of Object.keys(groups)) {
-      const optionalNumber = name => {
-        const field = settingsForm.elements.namedItem(key+'-'+name);
-        return field.value === '' ? null : field.valueAsNumber;
-      };
-      settings[key] = {days:optionalNumber('days'),quote:optionalNumber('quote')};
-    }
+    Object.assign(settings,values.settings);
     dialog.close();
+    changed();
   };
   renderStatus();
-  return () => ({profile,edited,settings,groups:subjects().map(groupFor)});
+  return options;
 }

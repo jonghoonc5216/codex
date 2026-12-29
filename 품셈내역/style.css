@@ -27,6 +27,13 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .bottom-settings>.sheet{padding-inline:12px}
 .bottom-settings h2{font-size:1rem;word-break:keep-all}
 .bottom-settings :is(select,.rate-actions button){min-height:34px}
+.fee-preview{margin-top:9px;padding-top:7px;border-top:1px solid var(--line);display:grid;gap:5px;font-size:.8rem;font-variant-numeric:tabular-nums}
+.fee-row{display:flex;justify-content:space-between;align-items:baseline;gap:4px 8px;flex-wrap:wrap}
+.fee-row strong{color:var(--green)}
+.fee-row[data-fee="total"]{padding-top:5px;border-top:1px solid var(--line);font-weight:700}
+.fee-row[data-fee="total"] strong{font-size:.95rem}
+.fee-note{margin:0;overflow-wrap:anywhere}
+#indemnity-draft-preview{margin-bottom:12px;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--input)}
 .rate-actions{display:grid;gap:5px}
 .rate-actions button{min-height:31px;padding:4px 8px;font-size:.8rem}
 #rate-editor{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}

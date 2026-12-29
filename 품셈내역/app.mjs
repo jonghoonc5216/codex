@@ -2,7 +2,8 @@ import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, delet
 import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=workload1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 import laborCatalog from './labor-rates.json' with {type:'json'};
-import { setupIndemnityEditor } from './indemnity.mjs?v=indemnity1';
+import { setupIndemnityEditor } from './indemnity.mjs?v=fee-preview1';
+import { roadFee, netServiceAmount, indemnityPreview } from './fee-preview.mjs?v=fee-preview1';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -10,6 +11,7 @@ const input = name => form.elements.namedItem(name);
 const rates = {...laborCatalog.years};
 const koreaDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'});
 let checkingRates = false;
+let feePreviewQueued = false;
 const labels = ['기술사','특급기술자','고급기술자','중급기술자','초급기술자','고급숙련','중급숙련','초급숙련'];
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
@@ -36,7 +38,7 @@ function catalogError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=indemnity1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=fee-preview1', import.meta.url));
   return worker;
 }
 
@@ -380,7 +382,7 @@ function projectAreaValue() {
 
 function refreshWorkload(calculation) {
   if (el('workload-summary').hidden) return;
-  const digits = discipline === 'landscape' && selected.rounding === 1 ? 1 : 2;
+  const digits = workloadDigits({entry:selected,kind:discipline});
   const result = appliedWorkload(selected.rows,{...calculation,digits});
   const write = (element,value) => {
     const text = typeof value === 'number' ? numberFormat.format(value) : value;
@@ -404,6 +406,7 @@ function refreshWorkload(calculation) {
 }
 
 function refreshFactorOutputs() {
+  scheduleFeePreview();
   const area = projectAreaValue();
   el('linked-area').value = area == null ? '–' : numberFormat.format(area);
   if (!selected?.factors || selected.reviewOnly) return;
@@ -664,14 +667,17 @@ function applyGrouping(field) {
   field.setSelectionRange(caret, caret);
   return true;
 }
-for (const name of ['project_area','construction_cost']) {
-  input(name).addEventListener('input', () => applyGrouping(input(name)));
-}
+input('project_area').addEventListener('input', () => applyGrouping(input('project_area')));
+input('construction_cost').addEventListener('input', () => {
+  applyGrouping(input('construction_cost'));
+  scheduleFeePreview();
+});
 input('project_area').addEventListener('input',refreshFactorOutputs);
 input('optional').addEventListener('change', () => {
   const selected = Boolean(input('optional').value);
   el('construction').hidden = !selected;
   el('road-standard').hidden = !selected;
+  scheduleFeePreview();
 });
 
 function laborYears() {
@@ -696,7 +702,10 @@ function rateInputs() {
     field.inputMode = 'numeric';
     field.required = true;
     field.value = numberFormat.format(record.rates[i]);
-    field.addEventListener('input', () => applyGrouping(field));
+    field.addEventListener('input', () => {
+      applyGrouping(field);
+      scheduleFeePreview();
+    });
     label.append(field);
     return label;
   }));
@@ -704,6 +713,7 @@ function rateInputs() {
   const notice = el('labor-notice');
   notice.hidden = !record.source;
   if (record.source) notice.href = record.source;
+  scheduleFeePreview();
 }
 el('labor-year').addEventListener('change', rateInputs);
 const effectiveYear = laborYears().find(year=>rates[year].effective <= koreaDate.format(new Date()));
@@ -808,6 +818,7 @@ function orderTools(name, index, length, change) {
 }
 
 function renderIncluded() {
+  scheduleFeePreview();
   const list = el('included-list');
   el('included-count').textContent = included.length;
   el('clear-included').disabled = !included.length;
@@ -923,7 +934,117 @@ const indemnityOptions = setupIndemnityEditor(()=>{
   const optional = input('optional');
   if (optional.value) selected.push({key:'road-'+optional.value,title:optional.selectedOptions[0].textContent+' (도로요율)'});
   return selected;
+},scheduleFeePreview,options=>{
+  renderIndemnityPreview(el('indemnity-draft-preview'),options,readDesignFee());
 });
+
+function workloadDigits({entry,kind}) {
+  return kind === 'landscape' && entry.rounding === 1 ? 1 : 2;
+}
+
+function readDesignFee() {
+  const method = input('optional').value;
+  if (!method) return null;
+  try {
+    return roadFee(method,readNumber('construction_cost','공사비',{min:1}));
+  } catch {
+    return null;
+  }
+}
+
+function feeRow(label,value,key) {
+  const row = document.createElement('div');
+  row.className = 'fee-row';
+  if (key) row.dataset.fee = key;
+  const name = document.createElement('span');
+  name.textContent = label;
+  const amount = document.createElement('strong');
+  amount.textContent = value;
+  row.append(name,amount);
+  return row;
+}
+
+function feeNote(message) {
+  const note = document.createElement('p');
+  note.className = 'subtle fee-note';
+  note.textContent = message;
+  return note;
+}
+
+const wonAmount = value=>numberFormat.format(value) + '원';
+
+function renderDesignPreview(result) {
+  const target = el('design-fee-preview');
+  target.hidden = !input('optional').value;
+  if (target.hidden) return;
+  if (!result) {
+    target.replaceChildren(feeNote('공사비를 입력하면 설계 대가를 표시합니다.'));
+    return;
+  }
+  target.replaceChildren(
+    feeRow('공사비 (부가세 제외)',wonAmount(result.net),'net'),
+    feeRow('적용요율',result.rate.toFixed(2)+'%','rate'),
+    feeRow('설계 대가',wonAmount(result.amount),'total'),
+  );
+}
+
+function readIndemnityAmounts(options,design) {
+  const area = projectAreaValue();
+  const rates = labels.slice(0,5).map((label,index)=>{
+    try {
+      return readNumber('rate'+index,label);
+    } catch {
+      return null;
+    }
+  });
+  const amounts = included.map((item,index)=>{
+    if (options.groups[index] === 'exclude') return 0;
+    if (!item.entry.factors || item.entry.reviewOnly) return null;
+    const calculation = sectionFactors(item,area);
+    if (calculation.missing) return null;
+    const workload = appliedWorkload(item.entry.rows,{...calculation,digits:workloadDigits(item)});
+    return netServiceAmount(workload,rates);
+  });
+  if (input('optional').value) amounts.push(design?.amount ?? null);
+  return amounts;
+}
+
+function renderIndemnityPreview(target,options,design) {
+  if (!options) {
+    target.replaceChildren(feeNote('입력값을 확인해 주세요.'));
+    return;
+  }
+  const result = indemnityPreview(readIndemnityAmounts(options,design),options);
+  if (result.empty) {
+    target.replaceChildren(feeNote('공제 산정 대상이 선택되면 표시합니다.'));
+    return;
+  }
+  const rows = [];
+  for (const [key,label] of [['analysis','분석'],['design','실시설계']]) {
+    const group = result[key];
+    const amount = group.pending ? '계산 대기' : group.needsQuote ? '견적 필요'
+      : group.empty ? '대상 없음' : wonAmount(group.amount);
+    rows.push(feeRow(label,amount,key));
+    if (group.pending) rows.push(feeNote('품셈 보정·노임 또는 공사비 입력을 확인하세요.'));
+    else if (!group.empty) {
+      const rate = group.rate == null ? '–' : group.rate.toFixed(3) + '%';
+      rows.push(feeNote('적용요율 ' + rate + ' · 순용역금액 ' + wonAmount(group.net)));
+    }
+  }
+  rows.push(feeRow('공제료 합계',result.total == null ? '–' : wonAmount(result.total),'total'));
+  target.replaceChildren(...rows);
+}
+
+function scheduleFeePreview() {
+  if (feePreviewQueued) return;
+  feePreviewQueued = true;
+  queueMicrotask(()=>{
+    feePreviewQueued = false;
+    const design = readDesignFee();
+    renderDesignPreview(design);
+    renderIndemnityPreview(el('indemnity-preview'),indemnityOptions(),design);
+  });
+}
 
 function options(projectArea) {
   const payload = {area:projectArea};

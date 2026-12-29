@@ -21,6 +21,7 @@ LOCAL_TEMPLATE = Path(__file__).with_name("template.xlsx")
 COVER_SUMMARY_TEMPLATE = Path(__file__).with_name("cover_summary_template.xlsx")
 OPTIONAL_SHEET_TEMPLATE = Path(__file__).with_name("optional_sheet_templates.xlsx")
 FINAL_SHEET_TEMPLATE = Path(__file__).with_name("final_sheet_template.xlsx")
+FEE_RULES = json.loads(Path(__file__).with_name("fee-rules.json").read_text(encoding="utf-8"))
 
 AMOUNT_TEMPLATE_SHEET = "실시계획인가"
 WORKLOAD_TEMPLATE_SHEET = "실시계획인가 소요작업량"
@@ -32,12 +33,9 @@ OPTION_BASIC_INTERPOLATION = "기본 및 실시설계(조경, 토목)_직선보�
 ROAD_DESIGN_OPTIONS = {
     "basic": ("기본설계", True, 1),
     "detailed": ("실시설계", False, 1),
-    "interpolation": ("기본 및 실시설계", False, 1.45),
-    OPTION_BASIC_INTERPOLATION: ("기본 및 실시설계", False, 1.45),
+    "interpolation": ("기본 및 실시설계", False, FEE_RULES["road"]["combinedMultiplier"]),
+    OPTION_BASIC_INTERPOLATION: ("기본 및 실시설계", False, FEE_RULES["road"]["combinedMultiplier"]),
 }
-ROAD_COST_THRESHOLDS = (10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000)
-ROAD_BASIC_RATES = (3.78, 3.33, 3.10, 2.82, 2.49, 2.20, 2.04, 1.86, 1.64, 1.45, 1.35, 1.23)
-ROAD_DETAILED_RATES = (6.16, 5.47, 5.10, 4.67, 4.15, 3.68, 3.43, 3.15, 2.79, 2.48, 2.31, 2.12)
 ROAD_DESIGN_STANDARD = "https://www.law.go.kr/LSW/flDownload.do?flSeq=171715195#page=14"
 OPTION_NONE = ""
 
@@ -1342,11 +1340,11 @@ def configure_amount_static_area(
     sheet["H6"] = "=SUM(H5:H5)"
     sheet["A8"] = " 나. 제경비"
     sheet["B8"] = "(직접인건비)x "
-    sheet["D8"] = 1.1
+    sheet["D8"] = FEE_RULES["labor"]["overhead"]
     sheet["F8"] = "=ROUNDDOWN(F6*D8,0)"
     sheet["A9"] = " 다. 기술료"
     sheet["B9"] = "(직접인건비+제경비)x"
-    sheet["D9"] = 0.2
+    sheet["D9"] = FEE_RULES["labor"]["technical"]
     sheet["F9"] = "=INT((F6+F8)*D9)"
     sheet["A10"] = "소   계"
     sheet["F10"] = "=F8+F9"
@@ -1355,7 +1353,7 @@ def configure_amount_static_area(
     sheet.cell(row=total_row, column=1).value = "합   계"
     sheet.cell(row=total_row, column=6).value = "=ROUNDDOWN(F6+F10,0)"
     sheet.cell(row=apply_row, column=1).value = "적   용"
-    sheet.cell(row=apply_row, column=6).value = f"=ROUNDDOWN(F{total_row},-4)"
+    sheet.cell(row=apply_row, column=6).value = f'=ROUNDDOWN(F{total_row},{-FEE_RULES["labor"]["cutDigits"]})'
     apply_note_cell = sheet.cell(row=apply_row, column=13)
     apply_note_cell.value = "만단위절사"
     apply_note_cell.alignment = copy.copy(apply_note_cell.alignment)
@@ -1666,19 +1664,20 @@ def replace_external_summary_references(sheet) -> None:
 
 
 def configure_road_interpolation(sheet, label: str, basic: bool, multiplier: float) -> None:
-    rates = ROAD_BASIC_RATES if basic else ROAD_DETAILED_RATES
-    scale, exponent = (159.4915, -0.1806) if basic else (216.8792, -0.1718)
-    for row, (threshold, rate) in enumerate(zip(ROAD_COST_THRESHOLDS, rates, strict=True), 27):
-        sheet[f"H{row}"] = f"{threshold:,}억원 이하"
+    road = FEE_RULES["road"]
+    rule = road["basic" if basic else "detailed"]
+    scale, exponent = rule["scale"], rule["exponent"]
+    for row, (threshold, rate) in enumerate(zip(road["bounds"], rule["rates"], strict=True), 27):
+        sheet[f"H{row}"] = f"{threshold // 100_000_000:,}억원 이하"
         sheet[f"L{row}"] = rate
-        sheet[f"S{row}"] = threshold * 100_000_000
+        sheet[f"S{row}"] = threshold
     sheet.column_dimensions["S"].hidden = True
     sheet["H39"] = "5,000억원 초과"
     sheet["L39"] = f"{scale} × 공사비^{exponent}"
 
     thresholds = "$S$27:$S$38"
     bracket = f"MATCH(MAX(C4,$S$27),{thresholds},1)"
-    sheet["C4"] = "=ROUND(F4/1.1,0)"
+    sheet["C4"] = f'=ROUND(F4/{road["vatMultiplier"]},0)'
     sheet["C5"] = f"=IF(C4<=$S$27,$S$27,INDEX({thresholds},MIN(ROWS({thresholds}),{bracket}+1)))"
     sheet["C6"] = f"=INDEX({thresholds},{bracket})"
     sheet["C9"] = f"=INDEX($L$27:$L$38,MATCH(C6,{thresholds},0))"
@@ -1689,7 +1688,7 @@ def configure_road_interpolation(sheet, label: str, basic: bool, multiplier: flo
     sheet["D13"] = None
     sheet["E13"] = multiplier
     sheet["H13"] = "=C8" if multiplier == 1 else "=ROUNDDOWN(C8*E13,2)"
-    sheet["J13"] = "(동시 발주: 실시설계 요율의 1.45배)" if multiplier != 1 else f"({label} 도로 요율 적용)"
+    sheet["J13"] = f"(동시 발주: 실시설계 요율의 {multiplier}배)" if multiplier != 1 else f"({label} 도로 요율 적용)"
     sheet["E2"] = f"{label} (도로 분야 요율 적용)"
     sheet["H24"] = "가. 기본설계" if basic else "나. 실시설계"
     sheet["B22"] = "출처  산업통상부 고시 제2026-124호 · 제13조, 제19조, 별표 1"
@@ -1732,6 +1731,9 @@ def add_optional_template_sheets(
     replace_sheet_references(main_sheet, sheet_name_map)
     replace_sheet_references(interpolation_sheet, sheet_name_map)
     main_sheet["A3"] = main_title
+    road = FEE_RULES["road"]
+    main_sheet["E7"] = f'=E5*(E6/100)+{road["feeAddition"]}'
+    main_sheet["E16"] = f'=ROUNDDOWN(E7,{-road["cutDigits"]})'
     main_sheet["G16"] = "(10만 원 미만 절사)"
     configure_road_interpolation(interpolation_sheet, label, basic, multiplier)
     if construction_cost and construction_cost.strip():
@@ -1764,7 +1766,7 @@ def add_final_template_sheets(workbook: openpyxl.Workbook, final_index: int) -> 
     return final_sources
 
 
-INDEMNITY_BANDS = (500_000_000, 1_000_000_000, 2_000_000_000, 3_000_000_000, 5_000_000_000)
+INDEMNITY_BANDS = FEE_RULES["indemnityBands"]
 INDEMNITY_TYPES = {
     "analysis": ("분석", 6, 30, 32, 49,
                  "https://www.g2b.go.kr/pn/pnp/pnpe/UntyAtchFile/downloadFile.do?bidPbancNo=R26BK01834354&bidPbancOrd=000&fileSeq=4&fileType=&prcmBsneSeCd=05#page=39"),
