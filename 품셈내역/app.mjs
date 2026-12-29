@@ -1,5 +1,5 @@
 import { loadManual, saveManual, deleteManual, loadTemplate, saveTemplate, deleteTemplate } from './manual-store.mjs?v=factors1';
-import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=workload1';
+import { siteTypes, bfDifficulty, numeric, designAreaFactor, bfAreaFactor, appliedWorkload } from './workload-rules.mjs?v=ratio1';
 import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=national1';
 import laborCatalog from './labor-rates.json' with {type:'json'};
 import { setupIndemnityEditor } from './indemnity.mjs?v=fee-preview1';
@@ -43,7 +43,7 @@ function contentsError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=company-format1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=ratio1', import.meta.url));
   return worker;
 }
 
@@ -632,7 +632,7 @@ function renderCoefficients() {
   } else if (entry) {
     guidance = '품셈 원본의 저장 원본 다시 확인을 눌러 항목별 기준을 읽어 주세요.';
   }
-  if (discipline === 'landscape' && entry?.factors) number('적용비율 (%)','ratio','100');
+  if (entry?.factors && !entry.reviewOnly) number('적용비율 (%)','ratio','100');
   el('coefficient-help').textContent = entry ? guidance : '';
   el('alternate-grade').hidden = Boolean(entry?.reviewOnly || !entry?.rows.some(row => row.alternative != null));
   el('use-alternate').checked = settings.useAlternative;
@@ -695,10 +695,10 @@ function sectionFactors(item, projectArea) {
       set(symbol,value ?? numeric(values[symbol]),symbol,symbol + ' 계수 적용값');
     }
   }
-  const percentage = kind === 'landscape' ? numeric(values.ratio ?? '100') : 100;
+  const percentage = numeric(values.ratio ?? '100');
   if (percentage == null) missing ??= ['ratio','적용비율'];
   const ratio = percentage == null ? null : percentage / 100;
-  return {coefficients,ratio,facilityArea,useAlternative,missing,plan,exponent};
+  return {kind,coefficients,ratio,facilityArea,useAlternative,missing,plan,exponent};
 }
 
 function sectionFor(item, projectArea) {

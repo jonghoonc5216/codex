@@ -93,7 +93,7 @@ def prepared_result(path, section):
     if rule == "bf" and (not isinstance(facility_area, (int, float)) or not math.isfinite(facility_area) or facility_area <= 0):
         raise ValueError("BF 예비인증의 공원시설 면적을 확인해 주세요.")
     if not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio < 0:
-        raise ValueError("조경설계 적용비율을 확인해 주세요.")
+        raise ValueError("작업량 적용비율을 확인해 주세요.")
     items = []
     group = None
     for row in section["rows"]:

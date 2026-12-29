@@ -1827,7 +1827,7 @@ def configure_indemnity_sheet(sheet, indemnity, source_count):
         refs = [f"{summary}$G${index}" for index, group in enumerate(groups, 4) if group == key]
         sheet[f"E{base}"] = f'=SUM({",".join(refs)})' if refs else 0
         sheet[f"B{table}"] = "관람집회시설공사"
-        sheet[f"N{table}"] = "사용자 수정" if indemnity.get("edited") else "2026년 공개자료 대조"
+        sheet[f"N{table}"] = "사용자 수정" if indemnity.get("edited") else None
         sheet[f"M{table}"] = years
         sheet[f"B{table + 1}"] = f"2026년 나라장터 공개자료 · 관람집회시설공사 {title} 기준"
         sheet[f"B{table + 1}"].hyperlink = source_url
@@ -1841,8 +1841,8 @@ def configure_indemnity_sheet(sheet, indemnity, source_count):
         sheet[f"K{settings_row}"] = quote
         sheet[f"K{settings_row}"].number_format = "#,##0"
         sheet[f"B{table + 3}"] = "순용역금액은 부가세와 공제료를 제외한 금액입니다."
-        sheet[f"B{table + 4}"] = "1단계는 금액 구간별로 계산하고 2단계는 순용역금액 전체에 적용합니다."
-        sheet[f"B{table + 5}"] = "순용역금액이 50억원을 넘으면 공제조합 견적을 입력합니다."
+        sheet[f"B{table + 4}"] = "1단계는 금액 구간별로 계산하며 표준기간 초과일수에만 가산요율을 적용합니다."
+        sheet[f"B{table + 5}"] = "2단계는 1단계 종료 후 1년의 담보이며 순용역금액 전체에 적용합니다."
         sheet[f"A{detail - 1}"] = f"{title} 1단계 공제료 구간별 산정"
         for column, heading in enumerate(("구간 상한(원)", "해당 구간 금액(원)", "기본요율(%)", "가산요율(%)", "1단계 공제료(원)"), 2):
             sheet.cell(detail, column, heading)
@@ -1874,8 +1874,14 @@ def configure_indemnity_sheet(sheet, indemnity, source_count):
         sheet[f"E{base + 2}"] = f"=IF(E{base}>{INDEMNITY_BANDS[-1]},IF(ISNUMBER(K{settings_row}),K{settings_row},NA()),SUM(I{base + 1}:I{base + 2}))"
     sheet["E24"] = "=SUM(E9,E15)"
     sheet["F24"] = "(원 단위)"
+    sheet["B46"] = "순용역금액이 50억원을 넘으면 공제조합 견적을 입력합니다."
     sheet["B47"] = "공제 산출방법 및 견적 · 엔지니어링공제조합"
     sheet["B47"].hyperlink = "https://www.egic.co.kr/web/wgd/WGDMT10M01.html"
+    analysis_detail = INDEMNITY_TYPES["analysis"][4]
+    for row in range(analysis_detail - 1, analysis_detail + len(INDEMNITY_BANDS) + 1):
+        sheet.row_dimensions[row].hidden = True
+    sheet.print_area = f"A1:N{INDEMNITY_TYPES['design'][4] + len(INDEMNITY_BANDS)}"
+    sheet.row_breaks.append(Break(id=25, man=True))
 
 
 def configure_final_sheet_summary_formulas(
@@ -2051,10 +2057,11 @@ def add_cover_summary_sheets(
 
 
 def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_row):
-    landscape = result.coefficient_standard == "landscape"
+    national = result.coefficient_standard == "national"
     for row in (2, 3):
         for cell in sheet[row][:16]:
             cell.value = None
+            cell.fill = PatternFill()
     sheet["A2"] = "환산·보정계수"
     sheet["A3"] = "적용값"
     sheet.cell(heading_row, 15, "개별 적용값")
@@ -2088,26 +2095,20 @@ def write_inline_workload_coefficients(sheet, result, coefficient_rows, heading_
     for column, (symbol, value) in enumerate(result.coefficients.items(), 2):
         group = "환산" if symbol[0] in "①②③④⑤⑥⑦⑧" else "보정"
         sheet.cell(2, column, "조사 ①" if symbol == "①(조사)" else f"{group} {symbol}")
-        sheet.cell(3, column, formulas.get(symbol, value)).number_format = "0.####"
+        sheet.cell(3, column, formulas.get(symbol, value)).number_format = "0.0"
         refs[symbol] = f"${get_column_letter(column)}$3"
-    if landscape:
-        column = len(refs) + 2
-        sheet.cell(2, column, "적용비율")
-        sheet.cell(3, column, result.application_ratio).number_format = "0.##%"
-        ratio_ref = f"${get_column_letter(column)}$3"
-
-    fill = PatternFill("solid", fgColor="FFF2CC")
+    sheet["N2"] = "적용비율"
+    sheet["N3"] = result.application_ratio
+    sheet["N3"].number_format = "0.0%"
     for row in (2, 3):
-        for column in range(1, len(refs) + 2 + int(landscape)):
+        for column in (*range(1, len(refs) + 2), 14):
             cell = sheet.cell(row, column)
             cell.alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
-            if row == 3 and column > 1:
-                cell.fill = fill
     for row, item in coefficient_rows:
         symbols = item.factor_symbol.split()
         factors = [refs[key] for key in symbols]
-        if landscape and "①" in symbols:
-            factors.append(ratio_ref)
+        if national or "①" in symbols:
+            factors.append("$N$3")
         override = f"O{row}"
         product = "*".join(factors)
         sheet[f"N{row}"] = f'=IF({override}="",IF(COUNT({",".join(factors)})={len(factors)},{product},NA()),{override})'

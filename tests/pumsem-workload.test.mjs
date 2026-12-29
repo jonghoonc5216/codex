@@ -29,15 +29,15 @@ test('국토계획은 조사계수와 괄호 안 기술사 기준을 원본 행�
     {label:'5. 종합평가',values:[],referenceValues:[0,0,0,null,null]},
   ];
   const result = appliedWorkload(rows,{
-    coefficients:{'①':1,'①(조사)':0.5},ratio:1,digits:2,useAlternative:true,
+    kind:'national',coefficients:{'①':1,'①(조사)':0.5},ratio:0.5,digits:2,useAlternative:true,
   });
   assert.deepEqual(result.detail.map(({values})=>values),[
-    [0.63,'','','','',0.63],
-    ['',1.25,2,'','',3.25],
+    [0.31,'','','','',0.31],
+    ['',0.63,1,'','',1.63],
     [],
   ]);
-  assert.deepEqual(result.totals,[0.63,1.25,2,'','']);
-  assert.equal(result.total,3.88);
+  assert.deepEqual(result.totals,[0.31,0.63,1,'','']);
+  assert.equal(result.total,1.94);
 });
 
 test('입력 대기 업무는 합계에서 빼고 실제 0과 구분한다',()=>{

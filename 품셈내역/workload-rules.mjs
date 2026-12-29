@@ -48,7 +48,7 @@ export function bfAreaFactor(area) {
 
 const grades = 5;
 
-function adjustedRow(row, {coefficients,ratio,useAlternative}, scale) {
+function adjustedRow(row, {kind,coefficients,ratio,useAlternative}, scale) {
   if (!row.values.length && /^\d+[.)]\s/.test(row.label)) return null;
   const basis = [...(row.values.length ? row.values : row.referenceValues ?? [])];
   const symbols = [...(row.factor ?? '')].filter(symbol=>'①②③④⑤⑥⑦⑧'.includes(symbol));
@@ -64,7 +64,7 @@ function adjustedRow(row, {coefficients,ratio,useAlternative}, scale) {
     basis[row.alternative] = null;
   }
   const factors = symbols.map(symbol=>coefficients[symbol]);
-  if (symbols.includes('①')) factors.push(ratio);
+  if (kind === 'national' || symbols.includes('①')) factors.push(ratio);
   if (!factors.every(Number.isFinite)) return {pending:true,basis};
   const factor = factors.reduce((product,value)=>product * value,1);
   // Sum rounded grade values, the same order of operations as the Excel sheet.
