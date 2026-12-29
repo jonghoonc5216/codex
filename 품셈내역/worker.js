@@ -4,7 +4,7 @@ let engine, spreadsheet, pdfReader, builtInTemplate;
 async function init() {
   importScripts(runtime + 'pyodide.js');
   const python = await loadPyodide({ indexURL: runtime });
-  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py', 'catalog_tables.py', 'national_catalog.py', 'fee-rules.json', 'company-format.json'].map(async name => {
+  await Promise.all(['converter.py', 'browser_engine.py', 'catalog.py', 'catalog_tables.py', 'national_catalog.py', 'field_catalog.py', 'quantity_catalog.py', 'fee-rules.json', 'company-format.json'].map(async name => {
     const url = new URL(name, self.location.href);
     url.search = self.location.search;
     const response = await fetch(url);
@@ -40,7 +40,7 @@ self.onmessage = async ({data}) => {
         .catch(error => { spreadsheet = undefined; throw error; });
       await spreadsheet;
     }
-    if (data.kind === 'catalog' || data.manual || data.files?.length) {
+    if ((data.kind === 'catalog' && !['disaster','survey','geotechnical'].includes(data.standard)) || data.files?.length) {
       if (!pdfReader) self.postMessage({kind:'progress', percent:0, message:'PDF 분석 도구 준비 중'});
       pdfReader ??= install(python, ['pdfminer.six==20260107', 'pdfplumber==0.11.10'], ['cryptography', 'charset-normalizer'])
         .catch(error => { pdfReader = undefined; throw error; });
@@ -56,7 +56,8 @@ self.onmessage = async ({data}) => {
     if (data.manual) python.FS.writeFile('/manual.pdf', new Uint8Array(await data.manual.arrayBuffer()));
     if (data.kind === 'catalog') {
       python.globals.set('web_standard',data.standard);
-      const result = JSON.parse(python.runPython('browser_engine.inspect_catalog(web_progress, web_standard)'));
+      python.globals.set('web_baseline',JSON.stringify(data.baseline ?? {}));
+      const result = JSON.parse(python.runPython('browser_engine.inspect_catalog(web_progress, web_standard, web_baseline)'));
       self.postMessage(result.error ? {kind:'error', message:result.error} : {kind:'catalog', result});
       return;
     }
@@ -96,7 +97,7 @@ self.onmessage = async ({data}) => {
     console.error(error);
     self.postMessage({kind:'error', message:'엑셀을 만들지 못했습니다. 입력 항목을 확인하고 다시 시도해 주세요.'});
   } finally {
-    for (const key of ['web_progress','web_request','web_standard']) {
+    for (const key of ['web_progress','web_request','web_standard','web_baseline']) {
       if (python.globals.has(key)) python.globals.delete(key);
     }
     for (const name of ['/manual.pdf', '/templates.zip', '/result.xlsx', ...(data.files || []).map((_, i) => '/input-' + i)]) {

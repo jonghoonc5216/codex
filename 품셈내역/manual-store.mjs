@@ -18,7 +18,7 @@ function access(mode, callback) {
   });
 }
 
-const revisionKey = standard => standard === 'national' ? 'national-revision' : 'revision';
+const revisionKey = standard => standard === 'landscape' ? 'revision' : standard + '-revision';
 export const loadManual = standard => access('readonly', store => store.get(revisionKey(standard)));
 export const saveManual = (standard, value) => access('readwrite', store => store.put(value, revisionKey(standard)));
 export const deleteManual = standard => access('readwrite', store => store.delete(revisionKey(standard)));
