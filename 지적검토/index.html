@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:8766; object-src 'none'; base-uri 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:8767; object-src 'none'; base-uri 'none';">
   <title>L-지적검토 웹</title>
   <link rel="stylesheet" href="./style.css">
-  <script src="./app.js?v=5" defer></script>
+  <script src="./app.js?v=6" defer></script>
 </head>
 <body>
   <header class="header">
@@ -182,6 +182,31 @@
             </div>
           </div>
         </section>
+
+        <details class="card hatch-card" id="hatchPanel">
+          <summary>시설별 해치 면적표</summary>
+          <p class="muted">도면 분석 후 엑셀 양식을 선택하세요. 구역계 안쪽의 시설 해치 면적을 지번별로 계산합니다.</p>
+          <div class="hatch-controls">
+            <label class="field"><span>엑셀 양식 (.xlsx)</span><input id="hatchTemplate" type="file" accept=".xlsx"></label>
+            <label class="field"><span>도면 1단위당 미터</span><input id="hatchMetres" type="number" value="1" min="0.000001" max="1000" step="any"></label>
+            <label class="field"><span>해치 분할 경계 (선택)</span><select id="hatchSplit"><option value="">선택 안 함</option></select></label>
+            <button class="button secondary" id="analyzeHatches" type="button" disabled>해치·시설명 분석</button>
+          </div>
+          <div id="hatchResult" hidden>
+            <p class="muted" id="hatchSummary" aria-live="polite"></p>
+            <div class="table-scroll hatch-table">
+              <table aria-label="해치와 엑셀 시설 열 대응">
+                <thead><tr><th scope="col">해치 · 레이어</th><th scope="col">도면 글씨</th><th scope="col">구역계 안쪽 (㎡)</th><th scope="col">엑셀 시설 열</th><th scope="col">대응 근거</th></tr></thead>
+                <tbody id="hatchRows"></tbody>
+              </table>
+            </div>
+            <div class="edit-actions">
+              <button class="button primary" id="exportHatches" type="button" disabled>시설별 엑셀 생성</button>
+              <a class="button secondary" id="hatchDownload" download hidden>시설별 엑셀 저장</a>
+            </div>
+            <p class="muted" id="hatchTotal" aria-live="polite"></p>
+          </div>
+        </details>
 
         <section class="card" id="results" aria-labelledby="resultTitle" hidden>
           <div class="card-head result-head">

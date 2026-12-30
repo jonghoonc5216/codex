@@ -4,12 +4,13 @@ const byId = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 const maxSize = 64 * 1024 * 1024;
 const published = location.origin === "https://jonghoonc5216.github.io";
-const apiBase = published ? "http://127.0.0.1:8766" : "";
+const apiBase = published ? "http://127.0.0.1:8767" : "";
 const state = {
   connected: false, launching: false, rememberedKey: false, savingKey: false,
   outdatedTool: false,
   file: null, token: null, busy: false, regions: [], preview: null, summary: {},
   selected: new Set(), excluded: new Set(), included: new Set(), cuts: new Map(),
+  hatchChoices: [],
 };
 const canvas = byId("map");
 const view = { zoom: 1, x: 0, y: 0, drag: null };
@@ -45,6 +46,12 @@ function refreshControls() {
     || !renameSource || !renameName || renameName === renameSource;
   byId("apiKey").placeholder = state.rememberedKey && byId("rememberKey").checked
     ? "이 PC에 저장된 키 사용" : "개인 API 키 입력";
+  byId("hatchTemplate").disabled = busy;
+  byId("hatchMetres").disabled = busy;
+  byId("hatchSplit").disabled = busy || !state.token;
+  byId("analyzeHatches").disabled = busy || !state.connected || !state.token || !byId("hatchTemplate").files.length;
+  byId("exportHatches").disabled = busy || !state.connected || !state.hatchChoices.some(({ input }) => input.value);
+  for (const { input } of state.hatchChoices) input.disabled = busy;
   refreshSelection();
 }
 
@@ -128,7 +135,7 @@ async function run(message, action) {
       showConnection();
     }
     showStatus(error instanceof TypeError
-      ? "로컬 프로그램에 연결할 수 없습니다. 실행 창을 확인해주세요."
+      ? "PC 도구에 연결할 수 없습니다. 상단의 PC 도구 실행을 확인해주세요."
       : error.message, "error");
   } finally {
     clearInterval(timer);
@@ -188,6 +195,12 @@ function renderLayers(layers, roles) {
     return row;
   });
   byId("layerRows").replaceChildren(...rows);
+  const split = byId("hatchSplit");
+  const previousSplit = split.value;
+  split.replaceChildren(new Option("선택 안 함", ""), ...layers
+    .filter((layer) => layer.polylines && ![roles.boundary, roles.parcels].includes(layer.name))
+    .map((layer) => new Option(layer.name, layer.name)));
+  if ([...split.options].some((option) => option.value === previousSplit)) split.value = previousSplit;
   const renameSource = byId("renameSource");
   const previousName = renameSource.value;
   renameSource.replaceChildren(new Option("레이어 선택", ""), ...layers
@@ -311,6 +324,14 @@ function renderReview(result) {
   showStatus(message, result.analysisError && !editOnly ? "error" : "");
 }
 
+function clearHatchResults() {
+  state.hatchChoices = [];
+  byId("hatchRows").replaceChildren();
+  byId("hatchResult").hidden = true;
+  byId("hatchDownload").hidden = true;
+  byId("hatchTotal").textContent = "";
+}
+
 function setFile(file) {
   if (!file || state.busy) return;
   if (!/\.dxf$/i.test(file.name) || !file.size || file.size > maxSize) {
@@ -326,6 +347,8 @@ function setFile(file) {
   state.excluded.clear();
   state.included.clear();
   state.cuts.clear();
+  clearHatchResults();
+  byId("hatchSplit").value = "";
   renderEditFiles({});
   byId("fileName").textContent = file.name;
   byId("fileHint").textContent = `${number.format(file.size / 1024)} KB · 클릭해서 변경`;
@@ -604,9 +627,11 @@ byId("adminScope").addEventListener("change", refreshSelection);
 
 function updateReview(action) {
   run("편입 필지 재검토 중입니다.", async () => {
-    renderReview(await post(`/api/work/${state.token}/review`, {
+    const result = await post(`/api/work/${state.token}/review`, {
       action, selected: [...state.selected].filter((id) => state.included.has(id)), adminName: byId("adminName").value,
-    }));
+    });
+    clearHatchResults();
+    renderReview(result);
   });
 }
 
@@ -630,6 +655,7 @@ byId("renameLayer").addEventListener("click", () => run("DXF 레이어 이름을
   const oldName = byId("renameSource").value;
   const newName = byId("renameName").value.trim();
   const result = await post(`/api/work/${state.token}/rename`, { oldName, newName });
+  clearHatchResults();
   byId("renameName").value = "";
   renderReview(result);
   byId("renameSource").value = newName;
@@ -642,12 +668,79 @@ function analyzeDrawing() {
     const result = state.token
       ? await post(`/api/work/${state.token}/layers`, roles)
       : await post("/api/analysis", state.file);
+    clearHatchResults();
     renderReview(result);
   });
 }
 
 byId("analyze").addEventListener("click", analyzeDrawing);
 byId("applyLayers").addEventListener("click", analyzeDrawing);
+
+for (const id of ["hatchTemplate", "hatchMetres", "hatchSplit"]) {
+  byId(id).addEventListener("change", () => {
+    clearHatchResults();
+    refreshControls();
+  });
+}
+
+byId("analyzeHatches").addEventListener("click", () => run("해치와 구역계, 지적 경계를 교차하고 있습니다.", async () => {
+  const template = byId("hatchTemplate").files[0];
+  if (!template || !/\.xlsx$/i.test(template.name) || template.size > 16 * 1024 * 1024) {
+    throw new Error("16MB 이하의 .xlsx 양식을 선택해주세요.");
+  }
+  const metres = byId("hatchMetres");
+  if (!metres.value || !metres.checkValidity()) throw new Error("도면 1단위당 미터 값을 확인해주세요.");
+  const params = new URLSearchParams({ metres: metres.value, split: byId("hatchSplit").value });
+  const result = await post(`/api/work/${state.token}/hatch-preview?${params}`, template);
+  clearHatchResults();
+  const rows = byId("hatchRows");
+  const updateSummary = () => {
+    const missing = state.hatchChoices.filter(({ input }) => !input.value).length;
+    byId("hatchSummary").textContent = `${result.sheet} · ${result.boundary} · 해치 ${result.hatches.length}개 · 미지정 ${missing}개`
+      + (result.rejected.length ? ` · 중복 제거 ${result.rejected.length}개` : "");
+  };
+  const options = document.createDocumentFragment();
+  options.append(new Option("미지정 · 집계 제외", ""));
+  for (const col of result.columns) options.append(new Option(col.label, col.id));
+  const sorted = [...result.hatches].sort((a, b) => Number(Boolean(a.column)) - Number(Boolean(b.column)));
+  state.hatchChoices = sorted.map((hatch) => {
+    const row = rows.insertRow();
+    row.insertCell().textContent = `${hatch.id} · ${hatch.layer}`;
+    row.insertCell().textContent = hatch.labels.join(", ") || "—";
+    row.insertCell().textContent = number.format(hatch.area);
+    const input = document.createElement("select");
+    input.append(options.cloneNode(true));
+    input.setAttribute("aria-label", `해치 ${hatch.id}의 엑셀 시설 열`);
+    input.value = hatch.column ?? "";
+    row.insertCell().append(input);
+    const basis = row.insertCell();
+    basis.textContent = hatch.basis;
+    input.addEventListener("change", () => {
+      basis.textContent = Number(input.value) === hatch.column ? hatch.basis : "직접 지정";
+      byId("hatchDownload").hidden = true;
+      byId("hatchTotal").textContent = "";
+      updateSummary();
+      refreshControls();
+    });
+    return { id: hatch.id, input };
+  });
+  updateSummary();
+  byId("hatchResult").hidden = false;
+  showStatus("해치 분석을 완료했습니다. 시설 열을 확인해주세요.");
+}));
+
+byId("exportHatches").addEventListener("click", () => run("시설별 편입 엑셀을 작성하고 있습니다.", async () => {
+  const mapping = Object.fromEntries(state.hatchChoices.map(({ id, input }) => [id, input.value ? Number(input.value) : null]));
+  const result = await post(`/api/work/${state.token}/hatch-export`, { mapping });
+  const link = byId("hatchDownload");
+  setDownload(link, result.file);
+  link.hidden = false;
+  const total = result.totals;
+  byId("hatchTotal").textContent = `시설 ${total.facilityCount}개 · 필지에 입력한 면적 ${number.format(total.area)}㎡`
+    + (total.unassigned ? ` · 미지정 해치 ${total.unassigned}개` : "")
+    + " · 배정되지 않은 면적은 엑셀의 해치 면적 검토 시트에서 확인하세요.";
+  showStatus("시설별 엑셀을 생성했습니다.");
+}));
 byId("resolve").addEventListener("click", () => run("V-World에서 법정동코드를 조회하고 있습니다.", async () => {
   const result = await post(`/api/work/${state.token}/codes`, authFields());
   for (const { name, input } of state.regions) {
@@ -685,8 +778,8 @@ async function connect() {
     });
     if (!response.ok) throw new Error();
     const info = await response.json();
-    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 5;
-    if (info.app !== "l-jijeok-pc" || info.protocol !== 5) throw new Error();
+    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 6;
+    if (info.app !== "l-jijeok-pc" || info.protocol !== 6) throw new Error();
     state.connected = true;
     state.rememberedKey = info.rememberedKey === true;
     if (state.rememberedKey) byId("rememberKey").checked = true;
@@ -696,7 +789,7 @@ async function connect() {
     return true;
   } catch {
     state.connected = false;
-    if (!published) showStatus("PC 도구 실행 창을 확인해주세요.", "error");
+    if (!published) showStatus("PC 도구 연결을 확인해주세요.", "error");
     return false;
   } finally {
     refreshControls();

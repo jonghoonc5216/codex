@@ -111,6 +111,13 @@ h1, h2, h3, p { margin: 0; }
 .region-note { margin-top: 5px; }
 .region-card > .button { margin-top: 10px; }
 .table-scroll { overflow-x: auto; margin-top: 12px; }
+.hatch-card > summary { cursor: pointer; font-weight: 700; }
+.hatch-card > p, #hatchSummary, #hatchTotal { margin-top: 8px; }
+.hatch-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
+.hatch-controls input[type="number"] { width: 135px; }
+.hatch-table { max-height: 430px; overflow: auto; }
+.hatch-table thead { position: sticky; top: 0; background: white; }
+.hatch-table select { width: min(35vw, 360px); min-width: 155px; padding: 6px; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
 th, td { padding: 8px 5px; border-bottom: 1px solid #e5ebe3; }
 th { color: #466052; background: #f3f7f1; font-size: 12px; }

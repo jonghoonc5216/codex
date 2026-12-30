@@ -18,13 +18,18 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
+
+for stream_name in ("stdout", "stderr"):
+    if getattr(sys, stream_name) is None:
+        setattr(sys, stream_name, open(os.devnull, "w", encoding="utf-8"))
 
 import cadastral_core as core
 from drawing_review import DrawingReview
 from drawing_edits import export_cut_dxf
+from facility_areas import FacilityPlan, plan_facility_areas, write_facility_workbook
 import windows_profile
 
 
@@ -32,8 +37,8 @@ WEB = Path(__file__).resolve().parent
 PAGES_ORIGIN = "https://jonghoonc5216.github.io"
 PAGES_URL = PAGES_ORIGIN + "/codex/" + quote("지적검토") + "/"
 APP_ID = "l-jijeok-pc"
-APP_PROTOCOL = 5
-APP_PORT = 8766
+APP_PROTOCOL = 6
+APP_PORT = 8767
 UPLOAD_LIMIT = 64 * 1024 * 1024
 WORK_TTL = 2 * 60 * 60
 MAX_WORKSPACES = 6
@@ -62,6 +67,7 @@ class Workspace:
     updated: float = field(default_factory=time.monotonic)
     files: dict[str, Path] = field(default_factory=dict)
     edits: dict[str, Path] = field(default_factory=dict)
+    facility_plan: FacilityPlan | None = None
 
     def set_edit(self, kind, path):
         old = self.edits.pop(kind, None)
@@ -194,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
     def require_local(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.headers.get("Host") != host:
-            raise RequestError("실행 창에 표시된 주소로 접속해주세요.", HTTPStatus.FORBIDDEN)
+            raise RequestError("등록된 PC 도구 주소로 접속해주세요.", HTTPStatus.FORBIDDEN)
         origin = self.headers.get("Origin")
         if origin is not None and origin not in (self.server.origin, PAGES_ORIGIN):
             raise RequestError("허용된 웹 화면에서 접속해주세요.", HTTPStatus.FORBIDDEN)
@@ -274,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/key-preference":
             self.update_key_preference()
             return
-        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(layers|rename|review|cut|codes|generate)", path)
+        match = re.fullmatch(r"/api/work/([a-zA-Z0-9_-]{24})/(layers|rename|review|cut|codes|generate|hatch-preview|hatch-export)", path)
         if path != "/api/analysis" and not match:
             raise RequestError("요청한 작업을 찾을 수 없습니다.", HTTPStatus.NOT_FOUND)
         if not self.server.work_lock.acquire(blocking=False):
@@ -285,19 +291,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.analyze()
             else:
                 workspace = self.workspace(match[1])
-                data = self.read_json()
-                if match[2] == "layers":
-                    self.update_layers(match[1], workspace, data)
-                elif match[2] == "rename":
-                    self.rename_layer(match[1], workspace, data)
-                elif match[2] == "review":
-                    self.update_review(match[1], workspace, data)
-                elif match[2] == "cut":
-                    self.cut_parcels(match[1], workspace, data)
-                elif match[2] == "codes":
-                    self.resolve_codes(workspace, data)
+                action = match[2]
+                if action == "hatch-preview":
+                    self.analyze_hatches(workspace)
                 else:
-                    self.generate(match[1], workspace, data)
+                    data = self.read_json()
+                    if action == "layers":
+                        self.update_layers(match[1], workspace, data)
+                    elif action == "rename":
+                        self.rename_layer(match[1], workspace, data)
+                    elif action == "review":
+                        self.update_review(match[1], workspace, data)
+                    elif action == "cut":
+                        self.cut_parcels(match[1], workspace, data)
+                    elif action == "codes":
+                        self.resolve_codes(workspace, data)
+                    elif action == "hatch-export":
+                        self.export_hatches(match[1], workspace, data)
+                    else:
+                        self.generate(match[1], workspace, data)
                 workspace.updated = time.monotonic()
         finally:
             self.server.work_lock.release()
@@ -342,6 +354,45 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise RequestError("입력값을 확인해주세요.")
         return data
+
+    def clear_hatches(self, workspace):
+        if workspace.facility_plan:
+            shutil.rmtree(workspace.facility_plan.template.parent, ignore_errors=True)
+            workspace.facility_plan = None
+        workspace.set_edit("areas", None)
+
+    def analyze_hatches(self, workspace):
+        length = self.content_length(16 * 1024 * 1024)
+        query = parse_qs(urlsplit(self.path).query)
+        folder = Path(tempfile.mkdtemp(dir=workspace.directory, prefix="template-"))
+        template = folder / "template.xlsx"
+        try:
+            template.write_bytes(self.rfile.read(length))
+            scale = float(query.get("metres", ["1"])[0])
+            plan = plan_facility_areas(workspace.review, template, scale, query.get("split", [""])[0])
+        except Exception as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, (RuntimeError, ValueError)):
+                raise RequestError(str(error)) from error
+            raise
+        self.clear_hatches(workspace)
+        workspace.facility_plan = plan
+        self.respond(plan.preview())
+
+    def export_hatches(self, token, workspace, data):
+        if workspace.facility_plan is None:
+            raise RequestError("엑셀 양식과 해치를 다시 분석해주세요.")
+        folder = Path(tempfile.mkdtemp(dir=workspace.directory, prefix="areas-"))
+        output = folder / "시설별_편입토지조서.xlsx"
+        try:
+            totals = write_facility_workbook(workspace.facility_plan, data.get("mapping"), output)
+        except Exception as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, ValueError):
+                raise RequestError(str(error)) from error
+            raise
+        workspace.set_edit("areas", output)
+        self.respond({"totals": totals, "file": {"name": output.name, "url": f"/api/work/{token}/files/areas"}})
 
     def analyze(self):
         remaining = self.content_length(UPLOAD_LIMIT)
@@ -391,6 +442,7 @@ class Handler(BaseHTTPRequestHandler):
             workspace.review.analyze(roles)
         except ValueError as error:
             raise RequestError(str(error)) from error
+        self.clear_hatches(workspace)
         if not workspace.review.cuts:
             workspace.set_edit("cut", None)
         self.review_response(token, workspace, include_drawing=True)
@@ -408,6 +460,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise RequestError(str(error)) from error
             raise
         workspace.review = updated
+        self.clear_hatches(workspace)
         workspace.set_edit("drawing", path)
         if not updated.cuts:
             workspace.set_edit("cut", None)
@@ -440,6 +493,7 @@ class Handler(BaseHTTPRequestHandler):
             workspace.review.update(action, data.get("selected", []), admin_name)
         except ValueError as error:
             raise RequestError(str(error)) from error
+        self.clear_hatches(workspace)
         self.review_response(token, workspace)
 
     def resolve_codes(self, workspace, data):
