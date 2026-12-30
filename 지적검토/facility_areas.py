@@ -371,12 +371,18 @@ def write_facility_workbook(plan, mapping, destination):
     sheet = workbook[title]
     for col, row_values in values.items():
         for row in plan.parcel_rows:
-            cell = sheet.cell(row, col)
-            if cell.data_type != "f":
-                cell.value = row_values.get(row)
-        if total_row:
-            letter = get_column_letter(col)
-            sheet.cell(total_row, col).value = f"=SUM({letter}{start}:{letter}{end})"
+            sheet.cell(row, col).value = row_values.get(row)
+    if total_row:
+        # Some template subtotals cover only part of the facility detail range.
+        group_start = min(columns)
+        for merged in sheet.merged_cells.ranges:
+            if merged.min_row == merged.max_row < total_row and merged.min_col < group_start <= merged.max_col:
+                group_start = merged.min_col
+        for col in range(group_start, max(columns) + 1):
+            total = sheet.cell(total_row, col)
+            if col in values or total.data_type == "f":
+                letter = get_column_letter(col)
+                total.value = f"=SUM({letter}{start}:{letter}{end})"
     audit = workbook.create_sheet("해치 면적 검토")
     audit.append(["해치 면적 검토", "출력 시트", title, "구역계", plan.boundary])
     audit.append(["구역계 면적", "해치가 덮는 면적", "시설 열 연결 면적", "시설 열 간 겹침", "필지로 배정되지 않은 면적", "필지에 입력한 면적"])

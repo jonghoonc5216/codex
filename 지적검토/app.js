@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 const maxSize = 64 * 1024 * 1024;
 const published = location.origin === "https://jonghoonc5216.github.io";
-const apiBase = published ? "http://127.0.0.1:8767" : "";
+const apiBase = published ? "http://127.0.0.1:8768" : "";
 const state = {
   connected: false, launching: false, rememberedKey: false, savingKey: false,
   outdatedTool: false,
@@ -778,8 +778,8 @@ async function connect() {
     });
     if (!response.ok) throw new Error();
     const info = await response.json();
-    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 6;
-    if (info.app !== "l-jijeok-pc" || info.protocol !== 6) throw new Error();
+    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 7;
+    if (info.app !== "l-jijeok-pc" || info.protocol !== 7) throw new Error();
     state.connected = true;
     state.rememberedKey = info.rememberedKey === true;
     if (state.rememberedKey) byId("rememberKey").checked = true;
