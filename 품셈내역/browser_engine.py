@@ -15,7 +15,7 @@ TEMPLATE_HASHES = {
 }
 BUILT_IN_TEMPLATE_HASH = "2db4f58bd589a1675ae8fb131e43d692d7ebcbc76549699b4984fd3e90b2256b"
 STANDARD_TITLES = {
-    "landscape": "조경설계", "national": "국토계획", "disaster": "재해", "traffic": "교통",
+    "landscape": "조경설계", "national": "국토계획", "disaster": "재해", "traffic": "교통", "traffic-evaluation": "교통",
     "environment-small": "환경", "environment-impact": "환경", "environment-strategic": "환경",
     "survey": "측량", "geotechnical": "토질",
 }
@@ -49,15 +49,22 @@ def inspect_catalog(progress, standard="landscape", baseline_json="{}"):
             return baseline_json
         if standard == "national":
             from national_catalog import national_catalog as build
-        elif standard.startswith("environment-") or standard == "traffic":
-            from field_catalog import pdf_catalog
-            result = pdf_catalog("/manual.pdf", standard, progress)
+        elif standard.startswith("environment-") or standard in ("traffic", "traffic-evaluation"):
+            if standard.startswith("environment-"):
+                from field_catalog import pdf_catalog
+                result = pdf_catalog("/manual.pdf", standard, progress)
+            else:
+                from traffic_catalog import evaluation_catalog, traffic_catalog
+                build_traffic = traffic_catalog if standard == "traffic" else evaluation_catalog
+                result = build_traffic("/manual.pdf", progress)
             expected = {row["code"] for row in baseline.get("entries",[]) if not row.get("reviewOnly")}
             actual = {row["code"] for row in result["entries"] if not row.get("reviewOnly")}
             if not expected <= actual:
                 raise ValueError("기존 변환 항목의 기준표를 모두 대조할 수 없습니다.")
             return json.dumps(result, ensure_ascii=False)
         elif standard == "disaster":
+            if Path("/manual.pdf").read_bytes()[:5] == b"%PDF-":
+                raise ValueError("공용 검증본과 다른 방재 PDF입니다. 개정판을 적용하려면 공식 HWPX를 등록해 주세요.")
             from quantity_catalog import disaster_catalog as build
         elif standard in ("survey","geotechnical"):
             from quantity_catalog import quantity_pdf_revision
@@ -83,7 +90,7 @@ def prepared_result(path, section):
 
     if plan := section.get("quantityPlan"):
         fields, rows = plan["fields"], plan["rows"]
-        if len(fields) > 400 or not 1 <= len(rows) <= 3000:
+        if len(fields) > 400 or not 1 <= len(rows) <= 3000 or plan.get("rounding", 6) not in (1, 2, 6):
             raise ValueError("수량 산정표에 필요한 항목을 확인해 주세요.")
         keys = {field["key"] for field in fields}
         if len(keys) != len(fields) or "ratio" not in keys or any(

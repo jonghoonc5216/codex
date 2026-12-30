@@ -3,12 +3,14 @@
 import argparse
 import hashlib
 import json
+import re
+from decimal import Decimal
 from pathlib import Path
 from shutil import copyfile
 
 import pdfplumber
 
-from quantity_catalog import disaster_catalog, resource
+from quantity_catalog import DISASTER_GROUPS, NUMBER, disaster_catalog, disaster_tables, resource
 
 
 def labor(name, quantity, amount, *, appendix=None):
@@ -121,35 +123,43 @@ def survey_entries():
     return sorted(result,key=lambda row:row["code"])
 
 
-def traffic_reference_catalog():
-    grades = ("기술사","특급기술자","고급기술자","중급기술자","초급기술자","보조원")
-    indices = (0,1,2,3,4,6)
-    basis = [
-        ("서론",(.1,.3,.6,1,1.2,.6)),
-        ("도시·군관리계획 개요",(.2,.6,1.2,2,2.4,1.2)),
-        ("교통시설 현황분석",(1,2.4,4.5,8,9,4.5)),
-        ("교통시설계획",(2.5,8,12,15.5,24,12)),
-        ("교통시설운영계획",(.3,.6,1.2,3,2.4,1.2)),
-        ("보고서 작성",(.2,.2,.5,.9,1,1.2)),
-        ("관련 도서 작성",(.1,.2,.5,.8,1,1.1)),
+
+def verified_disaster_pdf(path, hwpx, catalog):
+    import pypdfium2
+
+    table_pages = [
+        [39], [40], [41], [61], [62], [63], [64], [80, 81], [93], [94], [95],
+        [109, 110, 111], [124], [125], [145, 146, 147], [160], [174], [175], [176],
+        [189, 190], [202], [222], [223], [224], [225], [226], [227], [228], [229], [240], [251],
     ]
-    meetings = ["공청회·주민설명회","주민간담회·시민계획단","위원회심의 지원","관계기관 협의"]
-    inputs = [field("area","계획면적 (㎡)",area=True),
-              field("area-adjustment","면적 보정계수 α",derived="traffic-area")]
-    rows = [resource(label,grade,"인·일",amount,"area-adjustment",rateIndex=index)
-            for label,values in basis for grade,index,amount in zip(grades,indices,values,strict=True)]
-    for index,name in enumerate(meetings):
-        key = f"meetings-{index+1}"
-        inputs.append(field(key,name+" 횟수",initial=0))
-        rows.extend(resource(name,grade,"인·일",amount,key,rateIndex=rate_index)
-                    for grade,rate_index,amount in zip(grades,indices,(2,2,2,4,4,4),strict=True))
-    quote = entry("5-5","교통성 검토",[36],inputs,rows,
-                  "면적 보정계수 α = (max(계획면적, 30,000) ÷ 100,000)^0.6",
-                  ["2023년 표준품셈 5-5를 인용한 나라장터 공개 산출근거의 기준인원수 표입니다.",
-                   "기술협의는 실제 횟수를 입력합니다. 적용비율은 사업 여건에 따라 지정합니다."])
-    quote["costRates"] = {"overhead":110,"technical":20}
-    return {"schema":2,"published":"2023.01","partial":True,"pageCount":None,
-            "chapters":{5:"사업 인·허가"},"entries":[quote]}
+    edition, tables = disaster_tables(hwpx)
+    with pypdfium2.PdfDocument(path) as document:
+        cover = document[0].get_textpage().get_text_bounded()
+        if len(document) != 276 or f"제{edition[1]}-{edition[2]}호" not in re.sub(r"\s+", "", cover):
+            raise ValueError("공급 PDF의 고시번호 또는 판형이 다릅니다.")
+        checks = 0
+        for numbers, table in zip(table_pages, tables, strict=True):
+            text = "\n".join(document[page-1].get_textpage().get_text_bounded() for page in numbers)
+            values = [Decimal(value) for value in re.findall(r"(?<![.\d])\d+(?:\.\d+)?(?![.\d])", text)]
+            size = len(table[1])
+            first = 3 if "보정계수" in table[0] else 2
+            windows = set(zip(*(values[column:] for column in range(size))))
+            for row in table[2:]:
+                rates = row[first:first+size]
+                if len(rates) == size and all(NUMBER.fullmatch(value) for value in rates):
+                    if tuple(map(Decimal,rates)) not in windows:
+                        raise ValueError(f"PDF {numbers}쪽의 {row[0]}이 기존 직급별 기준과 다릅니다.")
+                    checks += 1
+        if checks != 818:
+            raise ValueError(f"검증된 직급별 수치가 {checks}행입니다. 기존 원본을 확인해 주세요.")
+        catalog["pageCount"] = len(document)
+    catalog["pdfHash"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    offset = 0
+    for target, (_,_,count) in zip(catalog["entries"],DISASTER_GROUPS,strict=True):
+        pages = sorted({page for group in table_pages[offset:offset+count] for page in group})
+        target.update(pages=pages,toc=pages[0]-8)
+        offset += count
+    return catalog
 
 
 def chapter_catalog(path, kind, entries):
@@ -166,18 +176,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("disaster",type=Path)
     parser.add_argument("source_directory",type=Path)
+    parser.add_argument("--disaster-pdf",type=Path)
     args = parser.parse_args()
+    disaster = disaster_catalog(args.disaster)
+    if args.disaster_pdf:
+        disaster = verified_disaster_pdf(args.disaster_pdf,args.disaster,disaster)
     cases = [
-        ("disaster",args.disaster,disaster_catalog(args.disaster)),
+        ("disaster",args.disaster_pdf or args.disaster,disaster),
         *[(key,path,chapter_catalog(path,key,entries)) for key,entries in (
             ("survey",survey_entries()),("geotechnical",ground_entries())
         ) if (path:=args.source_directory/f"{key}-standard.pdf")],
     ]
     out = Path(__file__).resolve().parent
     for kind,path,catalog in cases:
-        copyfile(path,out/f"{kind}-standard{path.suffix.lower()}")
+        destination = out/f"{kind}-standard{path.suffix.lower()}"
+        if path.resolve() != destination:
+            copyfile(path,destination)
         (out/f"{kind}-catalog.json").write_text(json.dumps(catalog,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
         print(kind,len(catalog["entries"]))
-    traffic = out/"traffic-catalog.json"
-    if not (out/"traffic-standard.pdf").exists():
-        traffic.write_text(json.dumps(traffic_reference_catalog(),ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")

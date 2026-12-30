@@ -4,9 +4,9 @@ import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=natio
 import laborCatalog from './labor-rates.json' with {type:'json'};
 import { setupIndemnityEditor } from './indemnity.mjs?v=fee-preview1';
 import { roadFee, netServiceAmount, indemnityPreview } from './fee-preview.mjs?v=fee-preview1';
-import { fields, standards } from './standards.mjs';
-import { quantityPlan } from './quantity-workload.mjs';
-import { environmentPlan } from './environment-workload.mjs';
+import { fields, standards } from './standards.mjs?v=fields2';
+import { quantityPlan } from './quantity-workload.mjs?v=fields2';
+import { environmentPlan } from './environment-workload.mjs?v=fields2';
 
 const el = id => document.getElementById(id);
 const form = el('workspace');
@@ -41,7 +41,7 @@ function contentsError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=fields1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=fields2', import.meta.url));
   return worker;
 }
 
@@ -196,7 +196,6 @@ function showPreview() {
 
 function manualMeta({result,file}) {
   if (result.awaitingFile) return '공표판 전체 PDF 등록 필요';
-  if (result.partial) return '공개 산출근거 · 5-5 교통성 검토';
   return (file ? '이 브라우저에 적용 · ' : '공용 원본 · ') + (result.pageCount ? result.pageCount + '쪽' : 'HWPX');
 }
 
@@ -209,11 +208,11 @@ function setSourceStandard(key, state) {
   const source = standards[key];
   const local = Boolean(file);
   sourceManualURL = local ? URL.createObjectURL(file)
-    : new URL(result.awaitingFile ? source.notice : result.partial ? source.reference + '#page=36' : source.pdf,import.meta.url).href;
+    : new URL(result.awaitingFile ? source.notice : source.pdf,import.meta.url).href;
   updateStandardControls('source',key);
   el('view-manual').href = sourceManualURL;
   el('view-manual').hidden = Boolean(result.awaitingFile);
-  el('manual-input').accept = source.format === 'HWPX' ? '.hwpx' : '.pdf,application/pdf';
+  el('manual-input').accept = (source.formats ?? ['pdf']).map(ext=>'.'+ext).join(',');
   el('reset-manual').hidden = !local;
   el('restore-manual').hidden = !state.previous?.file;
   el('manual-notice').hidden = !source.notice && !source.original;
@@ -223,7 +222,8 @@ function setSourceStandard(key, state) {
   el('download-catalog').hidden = !local || result.schema !== 2;
   if (local) el('download-manual').href = sourceManualURL;
   else el('download-manual').removeAttribute('href');
-  el('download-manual').download = source.pdf;
+  el('download-manual').download = local && file.name.toLowerCase().endsWith('.hwpx')
+    ? source.pdf.replace(/\.pdf$/i,'.hwpx') : source.pdf;
   el('download-catalog').download = source.data;
   if (local && result.pdfHash) {
     downloadCatalogURL = URL.createObjectURL(new Blob([JSON.stringify(result)], {type:'application/json'}));
@@ -273,7 +273,7 @@ function setContents(key, {result,file}) {
   discipline = key;
   catalog = result;
   const source = standards[key];
-  manualURL = file ? URL.createObjectURL(file) : new URL(result.partial ? source.reference : source.pdf,import.meta.url).href;
+  manualURL = file ? URL.createObjectURL(file) : new URL(source.pdf,import.meta.url).href;
   updateStandardControls('catalog',key);
   el('catalog-list').classList.toggle('national',key !== 'landscape');
   el('catalog-query').placeholder = standards[key].query ?? '업무명이나 품셈 번호';
@@ -308,6 +308,12 @@ async function sharedCatalog(key) {
   return sharedCatalogs.get(key);
 }
 
+async function matchesSharedManual(file,baseline) {
+  if (!baseline.pdfHash || !globalThis.crypto?.subtle) return false;
+  const digest = await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('') === baseline.pdfHash;
+}
+
 async function inspectManual(file) {
   if (busy) return;
   const job = ++inspectionJob;
@@ -319,7 +325,9 @@ async function inspectManual(file) {
   try {
     const baseline = await sharedCatalog(key);
     if (job !== inspectionJob) return;
-    const result = await inspectFile({kind:'catalog', standard:key, manual:file, baseline}, (message, percent) => {
+    const shared = await matchesSharedManual(file,baseline);
+    if (job !== inspectionJob) return;
+    const result = shared ? baseline : await inspectFile({kind:'catalog', standard:key, manual:file, baseline}, (message, percent) => {
       el('manual-meta').textContent = message;
       status(message, percent);
     });
@@ -359,9 +367,10 @@ el('manual-input').onchange = ({target}) => {
   const file = target.files[0];
   target.value = '';
   if (!file) return;
-  const format = standards[sourceDiscipline].format ?? 'PDF';
-  if (!file.name.toLowerCase().endsWith('.' + format.toLowerCase()) || !file.size || file.size > maxPdf) {
-    catalogError('50MB 이하의 ' + standards[sourceDiscipline].name + ' 전체 ' + format + '를 선택해 주세요.');
+  const source = standards[sourceDiscipline];
+  const formats = source.formats ?? ['pdf'];
+  if (!formats.some(ext=>file.name.toLowerCase().endsWith('.'+ext)) || !file.size || file.size > maxPdf) {
+    catalogError('50MB 이하의 ' + source.name + ' 전체 ' + formats.join(' 또는 ').toUpperCase() + '를 선택해 주세요.');
     return;
   }
   inspectManual(file);
@@ -630,7 +639,8 @@ function renderCoefficients() {
     field.value = settings.values[key] ?? initial;
     field.onchange = () => {
       settings.values[key] = field.value;
-      if (key === 'site' || discipline === 'national' || key === 'harbor') {
+      if (key === 'site' || discipline === 'national' || key === 'harbor' ||
+          selected?.quantities?.some(field=>field.when?.key === key)) {
         if (key === 'site') delete settings.values.difficulty;
         renderCoefficients();
         el('coefficient-inputs').querySelector('[data-coefficient="' + key + '"]')?.focus({preventScroll:true});
@@ -649,6 +659,7 @@ function renderCoefficients() {
   } else if (entry?.resources) {
     const calculation = readQuantity({entry,kind:discipline},projectAreaValue());
     for (const field of calculation.fields) {
+      if (field.hidden) continue;
       if (field.area || field.automatic || field.derived) output(field.label,field.key,field.value == null ? '–' : numberFormat.format(field.value));
       else if (field.choices) select(field.label,field.key,field.choices,String(field.initial ?? ''));
       else number(field.label,field.key,String(field.initial ?? ''));
@@ -769,7 +780,7 @@ function sectionFor(item, projectArea) {
     const plan = readQuantity(item,projectArea);
     if (plan.missing) throw calculationError(item,plan.missing.key,plan.missing.label);
     return {kind,title:entry.title,pages:entry.pages,notes:entry.notes,
-      quantityPlan:{fields:plan.fields,rows:entry.resources}};
+      quantityPlan:{fields:plan.fields,rows:entry.resources,rounding:entry.rounding ?? 6}};
   }
   if (!entry.factors) throw calculationError(item,'saved');
   const {coefficients,ratio,facilityArea,useAlternative,missing,plan} = sectionFactors(item,projectArea);
@@ -790,7 +801,7 @@ function renderQuantityPreview({rows,total,subtotal,fields}) {
   const display = value => value == null ? '–' : typeof value === 'number' ? numberFormat.format(value) : value;
   el('quantity-rows').replaceChildren(...rows.map(row=>{
     const tr = document.createElement('tr');
-    for (const value of [row.label,row.rateLabel,row.unit,row.basis,row.units,row.rate,row.amount]) {
+    for (const value of [row.label,row.rateLabel,row.basisUnit ? row.unit+'/'+row.basisUnit : row.unit,row.basis,row.units,row.rate,row.amount]) {
       tr.insertCell().textContent = display(value);
     }
     return tr;

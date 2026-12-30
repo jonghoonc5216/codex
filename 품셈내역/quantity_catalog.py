@@ -46,7 +46,7 @@ def resource(label, rate, unit, basis, quantity=None, **options):
             "basis":basis, "quantity":quantity, **options}
 
 
-def disaster_catalog(path, progress=lambda *_: None):
+def disaster_tables(path):
     path = Path(path)
     with ZipFile(path) as archive:
         members = [item for item in archive.infolist() if re.fullmatch(r"Contents/section\d+.xml",item.filename)]
@@ -70,6 +70,12 @@ def disaster_catalog(path, progress=lambda *_: None):
                     tables.append(rows)
     if len(tables) != sum(count for _,_,count in DISASTER_GROUPS):
         raise ValueError("기존 산정표와 원단위·등급 구성이 달라 기준을 확인해 주세요.")
+    return edition, tables
+
+
+def disaster_catalog(path, progress=lambda *_: None):
+    path = Path(path)
+    edition, tables = disaster_tables(path)
     entries = []
     offset = 0
     for (code, title, table_count), anchor in zip(DISASTER_GROUPS,DISASTER_ANCHORS,strict=True):

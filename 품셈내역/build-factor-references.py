@@ -1,4 +1,5 @@
 """Render the published standards' coefficient tables as small, lazy-loaded images."""
+import argparse
 import json
 from io import BytesIO
 from pathlib import Path
@@ -10,14 +11,24 @@ from PIL import Image
 from catalog_tables import FACTOR_HEADING, FOOTER
 
 
-def build_reference_assets(folder):
+SOURCES = {
+    "landscape": "standard.pdf",
+    "national": "national-standard.pdf",
+    "traffic": "traffic-standard.pdf",
+    "traffic-evaluation": "traffic-evaluation-standard.pdf",
+    "environment-impact": "environment-impact-standard.pdf",
+}
+
+
+def build_reference_assets(folder, kinds):
     output = folder / "factor-pages"
     output.mkdir(exist_ok=True)
-    manifest = {}
-    for kind, source in [("landscape", "standard.pdf"), ("national", "national-standard.pdf")]:
+    manifest_path = folder / "factor-references.json"
+    manifest = json.loads(manifest_path.read_text("utf-8")) if manifest_path.exists() else {}
+    for kind in kinds:
         catalog = json.loads((folder / f"{kind}-catalog.json").read_text("utf-8"))
         pages = sorted({number for entry in catalog["entries"] for number in entry["factorPages"]})
-        pdf_path = folder / source
+        pdf_path = folder / SOURCES[kind]
         with pdfplumber.open(pdf_path, pages=pages) as pdf:
             for page in pdf.pages:
                 number = page.page_number
@@ -41,8 +52,13 @@ def build_reference_assets(folder):
                     )
                 page.close()
         manifest[kind] = {"pdfHash": catalog["pdfHash"], "pages": pages}
-    (folder / "factor-references.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
-    build_reference_assets(Path(__file__).resolve().parent)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("standards", nargs="*", metavar="STANDARD")
+    requested = parser.parse_args().standards
+    if set(requested) - SOURCES.keys():
+        parser.error(f"표준품셈 종류: {', '.join(SOURCES)}")
+    build_reference_assets(Path(__file__).resolve().parent, requested or SOURCES)

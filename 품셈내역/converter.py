@@ -2154,7 +2154,7 @@ def fill_quantity_sheet(sheet, result):
     sheet["A3"] = f"원본 기준 {result.header_lines[0]}"
     sheet["I1"] = "산정 입력"
     sheet["J1"] = "적용값"
-    refs = {}
+    refs, conditional_factors = {}, {}
     for row, field in enumerate(plan["fields"], 2):
         sheet.cell(row, 9, field["label"]).data_type = "s"
         if field.get("area"):
@@ -2162,25 +2162,38 @@ def fill_quantity_sheet(sheet, result):
         elif field.get("derived") == "survey-area":
             value = f'=ROUND(MAX(0.9,0.8+20000/{refs["area"]}),2)'
         elif field.get("derived") == "traffic-area":
-            value = f'=(MAX({refs["area"]},30000)/100000)^0.6'
+            value = f'=ROUND((MAX({refs["area"]},30000)/100000)^0.6,{field["decimals"]})'
+        elif field.get("derived") == "traffic-population":
+            minimum, base, decimals = field["minimum"], field["base"], field["decimals"]
+            value = f'=ROUND((MAX({refs["population"]},{minimum})/{base})^0.4,{decimals})'
+        elif field.get("derived") == "evaluation-scope":
+            value = f'=({refs["scope"]}/{refs["basis-scope"]})^0.4'
+        elif field.get("derived") == "evaluation-project":
+            value = f'=IF({refs["project-kind"]}=0,{refs["road-weight"]},{refs["project-kind"]})'
+        elif field.get("derived") == "evaluation-mode":
+            value = f'=IF({refs["assessment-mode"]}=2,1,{refs["assessment-mode"]})'
         else:
             value = field["value"]
         sheet.cell(row, 10, value).number_format = "#,##0.######"
         refs[field["key"]] = f"$J${row}"
+        if field.get("when") == {"key": "assessment-mode", "value": 2}:
+            conditional_factors[field["key"]] = f'IF({refs["assessment-mode"]}=2,$J${row},1)'
     for column, heading in enumerate(("업무", "노무·재료·장비", "단위", "기준량", "적용량", "단가 (원)", "금액 (원)"), 1):
         cell = sheet.cell(5, column, heading)
         cell.fill = copy.copy(WORKLOAD_CONTEXT_FILL)
         cell.alignment = Alignment(horizontal="center", vertical="center")
         set_font_style(cell,bold=True)
     for row, item in enumerate(plan["rows"], 6):
-        for column, key in ((1,"label"),(2,"rateLabel"),(3,"unit")):
-            sheet.cell(row, column, item[key]).data_type = "s"
+        unit = f'{item["unit"]}/{item["basisUnit"]}' if item.get("basisUnit") else item["unit"]
+        for column, value in enumerate((item["label"],item["rateLabel"],unit),1):
+            sheet.cell(row, column, value).data_type = "s"
+        sheet[f"C{row}"].alignment = Alignment(wrap_text=True,vertical="center")
         sheet[f"D{row}"] = item["basis"]
         factors = [f"D{row}", refs["ratio"] + "/100"]
         if item.get("quantity"):
             factors.append(refs[item["quantity"]])
-        factors.extend(refs[key] for key in item.get("corrections", []))
-        sheet[f"E{row}"] = f'=ROUND({"*".join(factors)}/{item.get("divisor", 1)},6)'
+        factors.extend(conditional_factors.get(key,refs[key]) for key in item.get("corrections", []))
+        sheet[f"E{row}"] = f'=ROUND({"*".join(factors)}/{item.get("divisor", 1)},{plan.get("rounding", 6)})'
         sheet[f"F{row}"] = "=" + refs["rate-" + item["rateKey"]]
         sheet[f"G{row}"] = f"=ROUND(E{row}*F{row},0)"
         for column in "DE":

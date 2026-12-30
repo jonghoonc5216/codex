@@ -13,7 +13,6 @@ PUBLICATIONS = {
     "environment-small": ("소규모환경영향평가및사후환경영향조사", 5),
     "environment-impact": ("환경영향평가대행", 3),
     "environment-strategic": ("전략환경영향평가대행", 6),
-    "traffic": ("교통표준품셈", 35),
 }
 HEADING = re.compile(r"^([2-9]\d*\s*[-‐–]\s*\d+)\.?\s+(.+?)\s*[·ㆍ.…‥⋯]{3,}\s*(\d+)$")
 CHAPTER = re.compile(r"^제\s*(\d+)\s*장\s+(.+?)\s*[·ㆍ.…‥⋯]{3,}\s*\d+$")
@@ -31,6 +30,7 @@ def pdf_catalog(path, standard, progress=lambda *_: None):
             raise ValueError("선택한 분야의 공표 표지와 전체 원본 PDF를 확인해 주세요.")
         contents, chapters, lines = [], {}, {}
         first = None
+        appendix = None
         for page in document.pages[:15]:
             number = page.page_number
             page_lines_ = page_lines(page.extract_text() or "")
@@ -42,11 +42,13 @@ def pdf_catalog(path, standard, progress=lambda *_: None):
                     chapters[int(part[1])] = part[2]
                 if match := HEADING.fullmatch(line):
                     contents.append((re.sub(r"\s", "", match[1]).replace("‐", "-").replace("–", "-"), match[2], int(match[3])))
+                if match := re.fullmatch(r"\[부록[^\]]*\]\s+.+?[·ㆍ.…‥⋯]{3,}\s*(\d+)", line):
+                    appendix = min(appendix or int(match[1]),int(match[1]))
         if first is None or len(contents) < minimum:
             raise ValueError("목차와 본문의 인쇄 쪽수를 대조할 수 없습니다.")
         if len({code for code, _, _ in contents}) != len(contents):
             raise ValueError("목차에 중복된 품셈 코드가 있습니다.")
-        last = page_count - first + 2
+        last = appendix or page_count - first + 2
         entries = []
         for index, (code, name, start) in enumerate(contents):
             end = contents[index + 1][2] if index + 1 < len(contents) else last
@@ -60,8 +62,6 @@ def pdf_catalog(path, standard, progress=lambda *_: None):
                 page = document.pages[number - 1]
                 text = page.extract_text() or ""
                 lines[number] = page_lines(text)
-                if re.search(r"\[부록\s", " ".join(lines[number][:5])) and not pages:
-                    break
                 if "기준인원" in compact(text) and "기본업무" in compact(text):
                     for table in page.extract_tables():
                         header = compact(" ".join(cell or "" for cell in table[0])) if table else ""

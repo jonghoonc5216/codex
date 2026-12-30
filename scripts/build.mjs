@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildBudgetPages } from '../지자체발주계획/tools/pages.mjs';
 import { pumsemFiles } from '../품셈내역/public-files.mjs';
+import { standards } from '../품셈내역/standards.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = resolve(root, 'dist');
 await mkdir(join(out,'assets'), { recursive:true });
 const allowed = ['service-config.mjs', 'local-helper.mjs', 'assets/shared-service.json', 'index.html', 'prespec.html', 'bids.html', 'contracts.html', 'plans.html', 'plans.mjs', 'plan-providers.mjs', 'api-keys.mjs', 'preferences.mjs', 'settings.mjs', 'private-inputs.mjs', 'private-inputs.css', 'participation.html', 'participation.mjs', 'participation-core.mjs', 'participation-api.mjs', 'review.html', 'review.mjs', 'review.css', 'review-core.mjs', 'company-core.mjs', 'experience-core.mjs', 'review-reference.mjs', 'review-selections.mjs', 'review-api.mjs', 'document-formats.mjs', 'lofin-core.mjs', 'styles.css', 'workspace.css', 'login.css', 'app.mjs', 'core.mjs', 'xlsx.mjs', 'tools.mjs', 'shell.mjs', 'bids.mjs', 'bid-search.mjs', 'contracts-core.mjs', 'contracts.mjs', 'portal.mjs', 'portal-core.mjs', 'assets/saman-logo-transparent.png', 'assets/saman-logo-white.svg', 'assets/saman-symbol.svg', 'assets/portal-config.json', 'assets/defaults.json', '.nojekyll'];
 allowed.push('shared-owner-launch.mjs');
 allowed.push(...pumsemFiles);
-for (const [source, catalog] of [['standard.pdf', 'landscape-catalog.json'], ['national-standard.pdf', 'national-catalog.json']]) {
+for (const {pdf:source, data:catalog} of Object.values(standards)) {
   const [pdf, data] = await Promise.all([
     readFile(join(root, '품셈내역', source)),
     readFile(join(root, '품셈내역', catalog), 'utf8'),

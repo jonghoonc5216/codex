@@ -2,6 +2,7 @@ import { numeric } from './workload-rules.mjs?v=fields1';
 
 const editions = {
   'environment-small':'072f5c2e4148cd7d608c4edce5305015fbdb91a32e041f7c7c19563c2b3ab18d',
+  'environment-impact':'ab64500f0aa4ab329a6b6721da4925a46df0376fbb9ec32f7295e7d09a7611f1',
   'environment-strategic':'6bb78a7b4f2bf82d7b17d2cecf00e6d1c8c3f35a9de9770b47b181f4fb4c83bc',
 };
 const area = {key:'area',label:'사업면적 (㎡)',projectArea:true,min:1};
@@ -29,27 +30,19 @@ const piecewise = (label,field,divisor,bands,above) => rule(label,[field],
   x => bands.reduceRight((tail,[upper,power])=>`IF(${x}<=${upper},${typeof power === 'string' ? `(${x}/${divisor})^${power}` : power},${tail})`,String(above)),
   bands.map(([upper,power])=>`${upper.toLocaleString('ko-KR')} 이하 ${typeof power === 'string' ? `(입력값 ÷ ${divisor.toLocaleString('ko-KR')})^${power}` : power}`).join(' · ') + ' · 초과 ' + above);
 const regionFactor = power => rule('관련 지자체 특성',[regions],x=>x**power,x=>x+'^'+power,'기초자치단체 수^'+power);
+const areaRules = {
+  '②':rule('대상면적',[area,standardArea],(a,b)=>a/b<=20?(a/b)**.3:2.46,
+    (a,b)=>`IF(${a}/${b}<=20,(${a}/${b})^0.3,2.46)`, '면적 ÷ 기준면적이 20 이하면 0.3승, 초과하면 2.46'),
+  '③':piecewise('동·식물상',area,300000,[[100000,.52],[6000000,'0.6']],6.03),
+};
 
-function smallRules(code) {
-  if (code === '2-1') return {
-    '②':piecewise('대상면적',area,100000,[[10000,.25],[100000,'0.6'],[1000000,'0.3']],2),
-    '③':piecewise('동·식물상',area,100000,[[30000,.49],[1000000,'0.6']],3.98),
-    '㉮':identity(ecosystem),'㉯':identity(landscapeReview),'㉰':identity(healthReview),'㉱':identity(waterReview),
-  };
-  const rules = {'㉮':identity(years),'㉯':identity(visits),'㉰':identity(ecosystem)};
-  if (code === '3-1' || code === '3-3') return {
-    ...rules,
-    '②':rule('대상면적',[area,standardArea],(a,b)=>a/b<=20?(a/b)**.3:2.46,
-      (a,b)=>`IF(${a}/${b}<=20,(${a}/${b})^0.3,2.46)`, '면적 ÷ 기준면적이 20 이하면 0.3승, 초과하면 2.46'),
-    '③':piecewise('동·식물상',area,300000,[[100000,.52],[6000000,'0.6']],6.03),
-  };
+function lineRules() {
   const harbor = condition('harbor','항만 외곽시설','해당 없음','해당',0,1);
   const newLength = {key:'new-length',label:'신설길이 (km)'};
   const extension = {key:'extension',label:'확장길이 (km)'};
   const sum = (a,b)=>a+.4*b;
   const expr = (a,b)=>`(${a}+0.4*${b})`;
   return {
-    ...rules,
     '②':rule('대상길이',[harbor,newLength,extension,standardLength],
       (h,a,b,c)=>h?1:sum(a,b)/c<=20?(sum(a,b)/c)**.4:3.31,
       (h,a,b,c)=>`IF(${h}=1,1,IF(${expr(a,b)}/${c}<=20,(${expr(a,b)}/${c})^0.4,3.31))`,
@@ -59,6 +52,25 @@ function smallRules(code) {
       (h,a,b)=>`IF(${h}=1,1,IF(${expr(a,b)}<=2,0.58,IF(${expr(a,b)}<=100,(${expr(a,b)}/5)^0.6,6.03)))`,
       '항만 외곽시설은 1.00. 보정길이 2km 이하 0.58, 100km 이하 (보정길이 ÷ 5)^0.6, 초과 6.03'),
   };
+}
+
+const impactConditions = {'㉮':identity(ecosystem),'㉯':identity(landscapeReview),
+  '㉰':identity(healthReview),'㉱':identity(waterReview)};
+
+function smallRules(code) {
+  if (code === '2-1') return {
+    '②':piecewise('대상면적',area,100000,[[10000,.25],[100000,'0.6'],[1000000,'0.3']],2),
+    '③':piecewise('동·식물상',area,100000,[[30000,.49],[1000000,'0.6']],3.98),
+    ...impactConditions,
+  };
+  return {...(code === '3-1' || code === '3-3' ? areaRules : lineRules()),
+    '㉮':identity(years),'㉯':identity(visits),'㉰':identity(ecosystem)};
+}
+
+function impactRules(code) {
+  const sizes = code === '2-1' ? areaRules : code === '2-2' ? lineRules()
+    : {'②':fixed('대상물량',1),'③':fixed('동·식물상',1)};
+  return {...sizes,...impactConditions};
 }
 
 function strategicRules(code) {
@@ -87,7 +99,8 @@ function strategicRules(code) {
 
 export function environmentPlan(kind,entry,hash,values,projectArea) {
   if (!editions[kind] || editions[kind] !== hash) return null;
-  const rules = {...(kind === 'environment-small' ? smallRules(entry.code) : strategicRules(entry.code)),'①':fixed('식',1)};
+  const byKind = {'environment-small':smallRules,'environment-impact':impactRules,'environment-strategic':strategicRules};
+  const rules = {...byKind[kind](entry.code),'①':fixed('식',1)};
   const harbor = values.harbor === '1';
   const requiredFields = rule => harbor && rule.fields[0]?.key === 'harbor' ? rule.fields.slice(0,1) : rule.fields;
   const fields = new Map(entry.factors.flatMap(({symbol})=>requiredFields(rules[symbol]).map(field=>[field.key,field])));
