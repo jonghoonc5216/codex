@@ -17,6 +17,7 @@ SOURCES = {
     "traffic": "traffic-standard.pdf",
     "traffic-evaluation": "traffic-evaluation-standard.pdf",
     "environment-impact": "environment-impact-standard.pdf",
+    "disaster": "disaster-standard.pdf",
 }
 
 
@@ -27,7 +28,11 @@ def build_reference_assets(folder, kinds):
     manifest = json.loads(manifest_path.read_text("utf-8")) if manifest_path.exists() else {}
     for kind in kinds:
         catalog = json.loads((folder / f"{kind}-catalog.json").read_text("utf-8"))
-        pages = sorted({number for entry in catalog["entries"] for number in entry["factorPages"]})
+        if kind == "disaster":
+            groups = json.loads((folder / "disaster-pages.json").read_text("utf-8")).values()
+        else:
+            groups = [entry["factorPages"] for entry in catalog["entries"]]
+        pages = sorted({number for group in groups for number in group})
         pdf_path = folder / SOURCES[kind]
         with pdfplumber.open(pdf_path, pages=pages) as pdf:
             for page in pdf.pages:

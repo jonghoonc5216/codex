@@ -99,7 +99,7 @@ def prepared_result(path, section):
         ):
             raise ValueError("수량 산정표의 적용값과 단가를 확인해 주세요.")
         for row in rows:
-            if (not {"rate-" + row["rateKey"], *row.get("corrections", [])} <= keys
+            if (not {"rate-" + row["rateKey"], *row.get("corrections", []), *row.get("additions", [])} <= keys
                 or (row.get("quantity") and row["quantity"] not in keys)
                 or type(row["basis"]) not in (int, float) or not math.isfinite(row["basis"]) or row["basis"] < 0
                 or type(row.get("divisor", 1)) not in (int, float) or row.get("divisor", 1) <= 0):
@@ -139,11 +139,14 @@ def prepared_result(path, section):
     facility_area = section.get("facilityArea")
     ratio = section.get("ratio", 1)
     labor_rates = section.get("laborRates")
+    labor_year = section.get("laborYear")
     environmental = standard.startswith("environment-")
     if environmental and (not isinstance(labor_rates, list) or len(labor_rates) != 8 or any(
         type(value) not in (float, int) or not math.isfinite(value) or value <= 0 for value in labor_rates
     )):
         raise ValueError("환경부문 노임단가를 확인해 주세요.")
+    if labor_year is not None and (type(labor_year) is not int or not 2000 <= labor_year <= 2099):
+        raise ValueError("노임단가 적용연도를 확인해 주세요.")
     if rule == "bf" and (not isinstance(facility_area, (int, float)) or not math.isfinite(facility_area) or facility_area <= 0):
         raise ValueError("BF 예비인증의 공원시설 면적을 확인해 주세요.")
     if not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio < 0:
@@ -182,6 +185,7 @@ def prepared_result(path, section):
         coefficient_inputs=coefficient_inputs, coefficient_formulas=coefficient_formulas,
         workload_digits=1 if section.get("rounding") == 1 else 2,
         labor_rates=labor_rates if environmental else None, labor_sector="환경" if environmental else "건설",
+        labor_rate_year=labor_year if environmental else None,
     )
 
 

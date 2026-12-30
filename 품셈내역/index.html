@@ -7,8 +7,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>L-품셈내역</title>
   <link rel="icon" href="../assets/saman-symbol.svg">
-  <link rel="stylesheet" href="./style.css?v=company-format1">
-  <script type="module" src="./app.mjs?v=fields2"></script>
+  <link rel="stylesheet" href="./style.css?v=factors1">
+  <script type="module" src="./app.mjs?v=factors1"></script>
 </head>
 <body>
 <header class="masthead">
@@ -167,13 +167,16 @@
               <p class="subtle" id="labor-state" role="status" hidden></p>
               <div id="rate-editor" hidden>
                 <div class="section-head">
-                  <h3>노임단가 <small>건설 부문</small></h3>
-                  <label class="year"><span class="sr-only">노임단가 기준연도</span><select id="labor-year" name="labor_year"></select></label>
+                  <label><span class="sr-only">노임단가 부문</span><select id="labor-category">
+                    <option value="construction">건설</option><option value="environment">환경</option><option value="survey">측량</option>
+                  </select></label>
+                  <label class="year"><span class="sr-only">노임단가 기준연도</span><select id="labor-year"></select></label>
                 </div>
                 <div id="rates" class="fields rates"></div>
                 <p class="subtle" id="labor-source">
                   <span id="labor-effective"></span>
                   <a id="labor-notice" class="reference-link" target="_blank" rel="noopener" hidden>협회 공표문</a>
+                  <a id="survey-assistant-notice" class="reference-link" target="_blank" rel="noopener" hidden>측부 적용 근거</a>
                 </p>
               </div>
             </section>

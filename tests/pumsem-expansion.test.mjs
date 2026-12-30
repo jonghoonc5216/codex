@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { environmentPlan } from '../품셈내역/environment-workload.mjs';
 import { quantityPlan } from '../품셈내역/quantity-workload.mjs';
+import { trafficFactors } from '../품셈내역/traffic-workload.mjs';
+import { disasterFactors } from '../품셈내역/disaster-workload.mjs';
+import { surveyLabor } from '../품셈내역/survey-labor.mjs';
 
 const read = kind => JSON.parse(readFileSync(new URL(`../품셈내역/${kind}-catalog.json`,import.meta.url),'utf8'));
 
@@ -47,6 +50,64 @@ test('교통 표준품셈은 계획별 인구 하한과 총칙의 반올림 기�
   assert.equal(plan.fields.find(({key})=>key==='①').value,.8);
   assert.equal(entry.rounding,1);
   assert.equal(entries.find(({code})=>code==='5-3').rounding,2);
+});
+
+test('교통 48개 산정표와 재해 18개 항목에서 원본 계수 산식을 검증한다',()=>{
+  const wages = Array(8).fill(200000);
+  for (const [kind,link] of [['traffic',trafficFactors],['disaster',disasterFactors]]) {
+    for (const item of read(kind).entries) {
+      const entry = link(item);
+      const values = Object.fromEntries(entry.quantities.map(field=>[
+        field.key,field.initial ?? field.choices?.[0][0] ?? Math.max(field.min ?? 0,10),
+      ]));
+      const plan = quantityPlan(entry,values,200000000,wages);
+      assert.ok(plan.formulas.some(({key})=>['①','②'].includes(key) || key.startsWith('alpha-') || key.startsWith('qty-')),item.title);
+      assert.equal(plan.missing,undefined,item.title);
+      assert.ok(plan.total>0,item.title);
+      assert.equal(plan.fields.find(({key})=>key==='rate-기술사').value,200000,item.title);
+    }
+  }
+});
+
+test('모니터링 규모 유형에 따라 사업면적 또는 연장을 사용한다',()=>{
+  const entry = trafficFactors(read('traffic').entries.find(({code})=>code==='4-10'));
+  const wages = Array(8).fill(200000);
+  const housing = quantityPlan(entry,{type:2},200000,wages);
+  assert.equal(housing.fields.find(({key})=>key==='length').hidden,true);
+  assert.equal(housing.fields.find(({key})=>key==='①').value,1.3);
+  assert.ok(quantityPlan(entry,{type:2},400000,wages).total>housing.total);
+  const road = quantityPlan(entry,{type:1,length:10},null,wages);
+  assert.equal(road.fields.find(({key})=>key==='area').hidden,true);
+  assert.equal(road.fields.find(({key})=>key==='①').value,1.3);
+  assert.equal(road.total,quantityPlan(entry,{type:1,length:10},500000,wages).total);
+});
+
+test('재해영향평가의 하한·상한 및 지구수를 업무별 계수에 적용한다',()=>{
+  const {entries} = read('disaster');
+  const wages = Array(8).fill(200000);
+  const area = disasterFactors(entries.find(({code})=>code==='4-1-3'));
+  const small = disasterFactors(entries.find(({code})=>code==='4-1-5'));
+  const field = (plan,key)=>plan.fields.find(input=>input.key===key).value;
+  const extensive = quantityPlan(area,{districts:4,'district-power':.4},250000,wages);
+  assert.equal(field(extensive,'alpha-1'),2);
+  assert.equal(field(extensive,'alpha-2'),4**.4);
+  assert.equal(field(quantityPlan(area,{},25000,wages),'alpha-1'),1);
+  const line = quantityPlan(small,{scope:1,length:5},null,wages);
+  assert.equal(line.missing,undefined);
+  assert.equal(field(line,'alpha-1'),.5);
+  assert.equal(field(quantityPlan(small,{scope:1,length:20},null,wages),'alpha-1'),1);
+  const geology = line.rows.find(({label})=>label.includes('토질 및 지질'));
+  assert.equal(geology.units,geology.basis*.5);
+});
+
+test('측량 품셈은 측량 공표 직종 단가와 측부 단가를 각각 사용한다',()=>{
+  const wages = surveyLabor[2026].rates;
+  for (const entry of read('survey').entries) {
+    const plan = quantityPlan(entry,{points:10},50000,Array(8).fill(100000),wages);
+    assert.equal(plan.missing,undefined);
+    assert.ok(plan.rows.every(row=>row.rate===wages[row.rateKey]));
+    assert.ok(plan.fields.filter(row=>row.key.startsWith('rate-')).every(row=>row.automatic));
+  }
 });
 
 test('소규모 환경영향평가에 면적 구간과 선택한 보정 조건을 반영한다',()=>{

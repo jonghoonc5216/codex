@@ -23,7 +23,7 @@ export const standards = {
   'environment-impact': {name:'환경영향평가 대행', pdf:'environment-impact-standard.pdf', wage:'environment',
     notice:'https://engcost.or.kr/getbbsRead.do?cot_id=580&id=040100&page=1&type=user'},
   'environment-strategic': {name:'전략환경영향평가 대행', pdf:'environment-strategic-standard.pdf', wage:'environment'},
-  survey: {name:'건설공사 표준품셈 제9장 측량', pdf:'survey-standard.pdf', original:constructionStandard},
+  survey: {name:'건설공사 표준품셈 제9장 측량', pdf:'survey-standard.pdf', original:constructionStandard, wage:'survey'},
   geotechnical: {name:'건설공사 표준품셈 제8장 지반조사', pdf:'geotechnical-standard.pdf', original:constructionStandard},
 };
 

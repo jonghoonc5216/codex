@@ -112,6 +112,7 @@ class ExtractResult:
     labor_rates: list[float] | None = None
     labor_sector: str = "건설"
     quantity_plan: dict | None = None
+    labor_rate_year: int | None = None
 
 
 def normalize_text(value: object) -> str:
@@ -2145,6 +2146,22 @@ def write_workload_coefficient_sources(sheet, result, inputs):
         sheet.cell(row, 20, text).data_type = "s"
 
 
+def quantity_formula(expression, refs):
+    if type(expression) in (float, int):
+        if not math.isfinite(expression):
+            raise ValueError("산식의 상수를 확인해 주세요.")
+        return str(expression)
+    if isinstance(expression, str):
+        return refs[expression]
+    operator, *args = expression
+    args = [quantity_formula(arg,refs) for arg in args]
+    if operator in ("+","-","*","/","^","<","<=","=") and len(args) == 2:
+        return f"({args[0]}{operator}{args[1]})"
+    if operator in ("min","max","if","log"):
+        return f"{operator.upper()}({','.join(args)})"
+    raise ValueError("지원하는 작업량 산식을 확인해 주세요.")
+
+
 def fill_quantity_sheet(sheet, result):
     plan = result.quantity_plan
     sheet["A1"] = result.pdf_path.stem
@@ -2159,6 +2176,12 @@ def fill_quantity_sheet(sheet, result):
         sheet.cell(row, 9, field["label"]).data_type = "s"
         if field.get("area"):
             value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34"
+        elif field.get("expression") is not None:
+            expression = quantity_formula(field["expression"],refs)
+            if field.get("decimals") is not None:
+                decimals = int(field["decimals"])
+                expression = f"ROUND({expression},{decimals})"
+            value = "=" + expression
         elif field.get("derived") == "survey-area":
             value = f'=ROUND(MAX(0.9,0.8+20000/{refs["area"]}),2)'
         elif field.get("derived") == "traffic-area":
@@ -2189,11 +2212,14 @@ def fill_quantity_sheet(sheet, result):
             sheet.cell(row, column, value).data_type = "s"
         sheet[f"C{row}"].alignment = Alignment(wrap_text=True,vertical="center")
         sheet[f"D{row}"] = item["basis"]
-        factors = [f"D{row}", refs["ratio"] + "/100"]
+        factors = [f"D{row}"]
         if item.get("quantity"):
             factors.append(refs[item["quantity"]])
         factors.extend(conditional_factors.get(key,refs[key]) for key in item.get("corrections", []))
-        sheet[f"E{row}"] = f'=ROUND({"*".join(factors)}/{item.get("divisor", 1)},{plan.get("rounding", 6)})'
+        term = f'{"*".join(factors)}/{item.get("divisor", 1)}'
+        for key in item.get("additions", []):
+            term += "+" + refs[key]
+        sheet[f"E{row}"] = f'=ROUND(({term})*{refs["ratio"]}/100,{plan.get("rounding", 6)})'
         sheet[f"F{row}"] = "=" + refs["rate-" + item["rateKey"]]
         sheet[f"G{row}"] = f"=ROUND(E{row}*F{row},0)"
         for column in "DE":
@@ -2311,7 +2337,7 @@ def build_workbook(
             pages = source_pages.get(pdf_path, source_pages.get(pdf_path.name))
             result = extract_pdf(pdf_path, pages) if pages is not None else extract_pdf(pdf_path)
         results.append(result)
-        display_title = strip_leading_pdf_number(pdf_path.stem)
+        display_title = pdf_path.stem if result.quantity_plan else strip_leading_pdf_number(pdf_path.stem)
         base = sanitize_sheet_base(display_title)
         sheet_index = 1 + pdf_index
 
@@ -2360,7 +2386,7 @@ def build_workbook(
             title=amount_display_title(amount_name),
             result=result,
             labor_rates=result.labor_rates if result.labor_rates is not None else labor_rates,
-            labor_rate_year=labor_rate_year,
+            labor_rate_year=result.labor_rate_year or labor_rate_year,
         )
         report(
             8 + round(((pdf_index + 1) / pdf_count) * 62),

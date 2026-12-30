@@ -105,6 +105,7 @@ fieldset{min-width:0;margin:0;padding:0;border:0}
 .applied-formulas{margin-top:11px;padding-top:8px;border-top:1px solid var(--line);font-size:.81rem}
 .applied-formulas h3{margin:0 0 4px;font-size:.84rem}
 .applied-formulas ul{margin:0;padding:0;list-style:none;overflow-wrap:anywhere}
+#workload-factors:is([data-standard="traffic"],[data-standard="disaster"]) .applied-formulas ul{max-height:13rem;overflow:auto}
 .applied-formulas li+li{margin-top:3px}
 .applied-formulas strong{color:var(--green)}
 #factor-title{margin:-2px 0 8px;font-weight:700}

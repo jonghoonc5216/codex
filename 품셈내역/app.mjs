@@ -4,8 +4,11 @@ import { nationalPlan, nationalWorksheet } from './national-workload.mjs?v=natio
 import laborCatalog from './labor-rates.json' with {type:'json'};
 import { setupIndemnityEditor } from './indemnity.mjs?v=fee-preview1';
 import { roadFee, netServiceAmount, indemnityPreview } from './fee-preview.mjs?v=fee-preview1';
-import { fields, standards } from './standards.mjs?v=fields2';
-import { quantityPlan } from './quantity-workload.mjs?v=fields2';
+import { fields, standards } from './standards.mjs?v=factors1';
+import { quantityPlan } from './quantity-workload.mjs?v=factors1';
+import { disasterFactors, disasterHash } from './disaster-workload.mjs?v=factors1';
+import { trafficFactors, trafficHash } from './traffic-workload.mjs?v=factors1';
+import { surveyLabor, surveyNotices } from './survey-labor.mjs?v=factors1';
 import { environmentPlan } from './environment-workload.mjs?v=fields2';
 
 const el = id => document.getElementById(id);
@@ -15,6 +18,13 @@ const rates = {...laborCatalog.years};
 let checkingRates = false;
 let feePreviewQueued = false;
 const labels = ['기술사','특급기술자','고급기술자','중급기술자','초급기술자','고급숙련','중급숙련','초급숙련'];
+const laborLabels = {construction:'건설',environment:'환경',survey:'측량'};
+const laborYear = {
+  construction:rates['2027'] ? '2027' : Object.keys(rates).sort().at(-1),
+  environment:rates['2027'] ? '2027' : Object.keys(rates).sort().at(-1),
+  survey:Object.keys(surveyLabor).sort().at(-1),
+};
+const laborEdits = new Map();
 const numberFormat = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 10});
 const maxPdf = 50 * 1024 * 1024;
 let template, worker, timer, resultURL, busy = false;
@@ -26,6 +36,7 @@ const included = [];
 const coefficientSettings = new Map();
 const revisions = new Map();
 const catalogHashes = new Map();
+const linkedCatalogs = new WeakMap();
 const standardControls = ['catalog-field','catalog-document','source-field','source-document'].map(el);
 const sharedCatalogs = new Map();
 const catalogSearch = text => text.normalize('NFKC').replace(/[^a-z0-9가-힣]/gi, '').toLowerCase();
@@ -41,7 +52,7 @@ function contentsError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=fields2', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=factors1', import.meta.url));
   return worker;
 }
 
@@ -248,7 +259,20 @@ function updateStandardControls(panel,key) {
   document.value = key;
 }
 
+function linkedCatalog(key,result) {
+  const build = key==='traffic' && result.pdfHash===trafficHash ? trafficFactors
+    : key==='disaster' && result.pdfHash===disasterHash ? disasterFactors : null;
+  if (!build) return result;
+  if (!linkedCatalogs.has(result)) {
+    const prepared = {...result,entries:result.entries.map(build)};
+    linkedCatalogs.set(result,prepared);
+    linkedCatalogs.set(prepared,prepared);
+  }
+  return linkedCatalogs.get(result);
+}
+
 function syncStandardEntries(key,result) {
+  result = linkedCatalog(key,result);
   const previousHash = catalogHashes.get(key);
   if (catalogHashes.has(key) && previousHash !== result.pdfHash) {
     for (const itemKey of coefficientSettings.keys()) {
@@ -271,7 +295,7 @@ function setContents(key, {result,file}) {
   if (manualURL?.startsWith('blob:')) URL.revokeObjectURL(manualURL);
   const changed = key !== discipline;
   discipline = key;
-  catalog = result;
+  catalog = result = linkedCatalog(key,result);
   const source = standards[key];
   manualURL = file ? URL.createObjectURL(file) : new URL(source.pdf,import.meta.url).href;
   updateStandardControls('catalog',key);
@@ -283,6 +307,11 @@ function setContents(key, {result,file}) {
   showCatalog();
   showPreview();
   renderIncluded();
+  if (changed) {
+    el('labor-category').value = wageCategory(key);
+    el('labor-state').hidden = true;
+    rateInputs();
+  }
   el('catalog-list').scrollTop = 0;
 }
 
@@ -589,7 +618,7 @@ function renderReferences(entry) {
       link.textContent = '원본 쪽 열기';
       group.append(heading,link,fallback);
       content.append(group);
-      referenceManifest ??= fetch(new URL('./factor-references.json', import.meta.url))
+      referenceManifest ??= fetch(new URL('./factor-references.json?v=factors1', import.meta.url))
         .then(response => response.ok ? response.json() : null).catch(() => null);
       const assets = (await referenceManifest)?.[kind];
       if (panel.dataset.entry !== referenceKey) return;
@@ -659,12 +688,16 @@ function renderCoefficients() {
   } else if (entry?.resources) {
     const calculation = readQuantity({entry,kind:discipline},projectAreaValue());
     for (const field of calculation.fields) {
-      if (field.hidden) continue;
-      if (field.area || field.automatic || field.derived) output(field.label,field.key,field.value == null ? '–' : numberFormat.format(field.value));
+      if (field.hidden || field.automatic) continue;
+      if (field.area || field.derived || field.expression != null) output(field.label,field.key,field.value == null ? '–' : numberFormat.format(field.value));
       else if (field.choices) select(field.label,field.key,field.choices,String(field.initial ?? ''));
-      else number(field.label,field.key,String(field.initial ?? ''));
+      else number(field.label,field.key,String(field.initial ?? ''),field.integer);
     }
     guidance = entry.guidance;
+    if (discipline !== 'geotechnical') {
+      const category = wageCategory(discipline);
+      guidance += ' ' + laborLabels[category] + ' ' + laborYear[category] + '년 노임단가를 적용합니다.';
+    }
   } else if (entry?.rule === 'area') {
     output('기준면적 (㎡)','baseArea','5,000');
     output('승수','exponent');
@@ -778,8 +811,15 @@ function sectionFor(item, projectArea) {
   const {entry,kind} = item;
   if (entry.resources) {
     const plan = readQuantity(item,projectArea);
-    if (plan.missing) throw calculationError(item,plan.missing.key,plan.missing.label);
-    return {kind,title:entry.title,pages:entry.pages,notes:entry.notes,
+    if (plan.missing) {
+      if (plan.missing.automatic) validWages(wageCategory(kind));
+      throw calculationError(item,plan.missing.area ? 'project_area' : plan.missing.key,plan.missing.label);
+    }
+    const category = wageCategory(kind);
+    const notes = kind==='geotechnical' ? entry.notes : [
+      '적용 노임단가 ' + laborLabels[category] + ' ' + laborYear[category] + '년',...entry.notes,
+    ];
+    return {kind,title:entry.title,pages:entry.pages,notes,
       quantityPlan:{fields:plan.fields,rows:entry.resources,rounding:entry.rounding ?? 6}};
   }
   if (!entry.factors) throw calculationError(item,'saved');
@@ -792,12 +832,10 @@ function sectionFor(item, projectArea) {
 
 function readQuantity({entry,kind},area) {
   const {values} = factorSettings(kind,entry);
-  const year = input('labor_year').value;
-  const construction = labels.map((_,index)=>numeric(input('rate'+index)?.value) ?? rates[year]?.rates[index]);
-  return quantityPlan(entry,values,area,construction);
+  return quantityPlan(entry,values,area,laborValues('construction'),kind==='survey' ? laborValues('survey') : {});
 }
 
-function renderQuantityPreview({rows,total,subtotal,fields}) {
+function renderQuantityPreview({rows,total,subtotal,fields,formulas}) {
   const display = value => value == null ? '–' : typeof value === 'number' ? numberFormat.format(value) : value;
   el('quantity-rows').replaceChildren(...rows.map(row=>{
     const tr = document.createElement('tr');
@@ -812,6 +850,16 @@ function renderQuantityPreview({rows,total,subtotal,fields}) {
     const output = el('coefficient-inputs').querySelector('output[data-coefficient="' + field.key + '"]');
     if (output) output.value = display(field.value);
   }
+  el('applied-formula-panel').hidden = !formulas.length;
+  const additional = rows.some(row=>row.additions?.length) ? ' + 별도 가산 인·일' : '';
+  const list = [{label:'적용 작업량',text:'(기준인원수 × 업무별 환산·보정계수' + additional + ') × 적용비율'},...formulas];
+  el('applied-formulas').replaceChildren(...list.map(({label,text,value})=>{
+    const line = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = label + ' ';
+    line.append(name,text + (value==null ? '' : ' = ' + display(value)));
+    return line;
+  }));
 }
 
 function applyGrouping(field) {
@@ -841,30 +889,52 @@ input('optional').addEventListener('change', () => {
   scheduleFeePreview();
 });
 
-function laborYears() {
-  return Object.keys(rates).sort((a,b)=>Number(b) - Number(a));
+function wageCategory(kind) {
+  return standards[kind].wage ?? 'construction';
 }
 
-function setRateYear(year) {
-  el('labor-year').replaceChildren(...laborYears().map(value=>new Option(value + '년',value)));
-  el('labor-year').value = year;
-  rateInputs();
+function laborYears(category) {
+  return Object.keys(category==='survey' ? surveyLabor : rates).sort((a,b)=>Number(b)-Number(a));
+}
+
+function laborRecord(category) {
+  return category==='survey' ? surveyLabor[laborYear.survey] : rates[laborYear[category]];
+}
+
+function laborValues(category) {
+  const record = laborRecord(category);
+  const edits = laborEdits.get(category + '-' + laborYear[category]);
+  const value = (key,base) => edits?.has(key) ? numeric(edits.get(key)) : base;
+  if (category==='survey') {
+    return Object.fromEntries(Object.entries(record.rates).map(([key,base])=>[key,value(key,base)]));
+  }
+  const defaults = category==='environment' ? record.environment : record.rates;
+  return defaults.map((base,index)=>value(index,base));
 }
 
 function rateInputs() {
-  const year = input('labor_year').value;
-  const record = rates[year];
-  el('show-rates').textContent = '노임단가 ' + year + '년 기준';
-  el('rates').replaceChildren(...labels.map((name, i) => {
+  const category = el('labor-category').value;
+  const year = laborYear[category];
+  const record = laborRecord(category);
+  const amounts = laborValues(category);
+  const editKey = category + '-' + year;
+  if (!laborEdits.has(editKey)) laborEdits.set(editKey,new Map());
+  const edits = laborEdits.get(editKey);
+  el('labor-year').replaceChildren(...laborYears(category).map(value=>new Option(value + '년',value)));
+  el('labor-year').value = year;
+  el('show-rates').textContent = laborLabels[category] + ' ' + year + '년 노임단가';
+  const names = category==='survey' ? Object.keys(amounts) : labels;
+  el('rates').replaceChildren(...names.map((name,i)=>{
+    const key = category==='survey' ? name : i;
     const label = document.createElement('label');
     label.textContent = name;
     const field = document.createElement('input');
     field.name = 'rate' + i;
     field.inputMode = 'numeric';
-    field.required = true;
-    field.value = numberFormat.format(record.rates[i]);
-    field.addEventListener('input', () => {
+    field.value = edits.get(key) ?? numberFormat.format(amounts[key]);
+    field.addEventListener('input',()=>{
       applyGrouping(field);
+      edits.set(key,field.value);
       refreshFactorOutputs();
     });
     label.append(field);
@@ -874,14 +944,39 @@ function rateInputs() {
   const notice = el('labor-notice');
   notice.hidden = !record.source;
   if (record.source) notice.href = record.source;
-  refreshFactorOutputs();
+  const assistantNotice = el('survey-assistant-notice');
+  assistantNotice.hidden = !record.assistantSource;
+  if (record.assistantSource) assistantNotice.href = record.assistantSource;
+  if (selected?.resources) renderCoefficients();
+  else refreshFactorOutputs();
 }
 
-function sectionRates(kind, construction) {
-  return standards[kind].wage === 'environment' ? rates[input('labor_year').value]?.environment : construction;
+function sectionRates(kind) {
+  return laborValues(wageCategory(kind));
 }
-el('labor-year').addEventListener('change', rateInputs);
-setRateYear(rates['2027'] ? '2027' : laborYears()[0]);
+
+function validWages(category) {
+  const values = laborValues(category);
+  if (Object.values(values).some(value=>!Number.isSafeInteger(value) || value<=0)) {
+    el('labor-category').value = category;
+    rateInputs();
+    showRateEditor(true);
+    el('rates').querySelector('input')?.focus();
+    throw new Error(laborLabels[category] + ' 노임단가에 양의 정수 금액을 입력해 주세요.');
+  }
+  return values;
+}
+
+el('labor-category').addEventListener('change',()=>{
+  el('labor-state').hidden = true;
+  rateInputs();
+});
+el('labor-year').addEventListener('change',()=>{
+  laborYear[el('labor-category').value] = el('labor-year').value;
+  rateInputs();
+});
+rateInputs();
+
 
 function showRateEditor(open) {
   el('rate-editor').hidden = !open;
@@ -914,6 +1009,19 @@ function readRateUpdate(catalog) {
 
 el('edit-rates').onclick = async () => {
   if (checkingRates) return;
+  const category = el('labor-category').value;
+  if (category==='survey') {
+    showRateEditor(true);
+    const status = el('labor-state');
+    const link = document.createElement('a');
+    link.href = surveyNotices;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '협회 조사결과';
+    status.replaceChildren('내장 공표본은 ' + laborYears(category)[0] + '년 적용 자료입니다. ',link);
+    status.hidden = false;
+    return;
+  }
   checkingRates = true;
   updateAvailability();
   showRateEditor(true);
@@ -930,21 +1038,16 @@ el('edit-rates').onclick = async () => {
     const latestYear = Object.keys(verified).sort().at(-1);
     const checked = Date.parse(latest.checkedAt);
     const recent = Number.isFinite(checked) && Date.now() - checked < 3 * 86400000;
-    const current = input('labor_year').value;
     Object.assign(rates,verified);
-    if (latest.check === 'verified' && recent && latestYear === laborYears()[0]) {
-      setRateYear(latestYear);
+    if (latest.check === 'verified' && recent && latestYear === laborYears(category)[0]) {
+      laborYear[category] = latestYear;
+      rateInputs();
       status.textContent = latestYear + '년이 최신 공표입니다. ' + rates[latestYear].effective + ' 적용';
     } else {
-      for (const year of laborYears()) {
-        if (![...el('labor-year').options].some(option=>option.value === year)) {
-          el('labor-year').add(new Option(year + '년',year));
-        }
-      }
-      el('labor-year').value = current;
+      rateInputs();
       status.textContent = latest.check === 'pending'
         ? '새 공표의 단가를 확인하는 중입니다. 현재 입력값을 사용합니다.'
-        : '최신 공표 확인이 지연되고 있습니다. 확인된 자료는 ' + laborYears()[0] + '년까지입니다.';
+        : '최신 공표 확인이 지연되고 있습니다. 확인된 자료는 ' + laborYears(category)[0] + '년까지입니다.';
     }
   } catch {
     status.textContent = '공표 자료를 불러오지 못했습니다. 현재 입력값을 사용합니다.';
@@ -953,9 +1056,6 @@ el('edit-rates').onclick = async () => {
     updateAvailability();
   }
 };
-form.addEventListener('invalid', event => {
-  if (el('rates').contains(event.target)) showRateEditor(true);
-}, true);
 
 const icons = {
   up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
@@ -1155,13 +1255,6 @@ function renderDesignPreview(result) {
 
 function readIndemnityAmounts(options,design) {
   const area = projectAreaValue();
-  const rates = labels.slice(0,5).map((label,index)=>{
-    try {
-      return readNumber('rate'+index,label);
-    } catch {
-      return null;
-    }
-  });
   const amounts = included.map((item,index)=>{
     if (options.groups[index] === 'exclude') return 0;
     if (item.entry.resources) return readQuantity(item,area).total;
@@ -1169,7 +1262,7 @@ function readIndemnityAmounts(options,design) {
     const calculation = sectionFactors(item,area);
     if (calculation.missing) return null;
     const workload = appliedWorkload(item.entry.rows,{...calculation,digits:workloadDigits(item)});
-    return netServiceAmount(workload,sectionRates(item.kind,rates) ?? []);
+    return netServiceAmount(workload,sectionRates(item.kind));
   });
   if (input('optional').value) amounts.push(design?.amount ?? null);
   return amounts;
@@ -1232,8 +1325,8 @@ function options(projectArea) {
     area_text: payload.area === null ? null : numberFormat.format(payload.area) + '㎡',
     project_area: projectArea === null ? null : numberFormat.format(projectArea),
     construction_cost: cost === null ? null : String(cost),
-    labor_rate_year: Number(input('labor_year').value),
-    labor_rates: labels.map((name, i) => readNumber('rate' + i, name)),
+    labor_rate_year: Number(laborYear.construction),
+    labor_rates: validWages('construction'),
   };
 }
 
@@ -1276,8 +1369,8 @@ form.onsubmit = async ev => {
     const sections = included.map(item => {
       const section = sectionFor(item,projectArea);
       if (standards[item.kind].wage === 'environment') {
-        section.laborRates = sectionRates(item.kind);
-        if (!section.laborRates) throw new Error('선택한 적용연도의 환경부문 노임단가가 없습니다.');
+        section.laborRates = validWages('environment');
+        section.laborYear = Number(laborYear.environment);
       }
       return section;
     });
