@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:8768; object-src 'none'; base-uri 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:8769; object-src 'none'; base-uri 'none';">
   <title>L-지적검토 웹</title>
   <link rel="stylesheet" href="./style.css">
-  <script src="./app.js?v=7" defer></script>
+  <script src="./app.js?v=8" defer></script>
 </head>
 <body>
   <header class="header">
@@ -185,7 +185,7 @@
 
         <details class="card hatch-card" id="hatchPanel">
           <summary>시설별 해치 면적표</summary>
-          <p class="muted">도면 분석 후 엑셀 양식을 선택하세요. 구역계 안쪽의 시설 해치 면적을 지번별로 계산합니다.</p>
+          <p class="muted">도면 분석 후 엑셀 양식을 선택하세요. 전체편입 필지는 양식의 공부면적을 시설 해치 비율로 나눕니다.</p>
           <div class="hatch-controls">
             <label class="field"><span>엑셀 양식 (.xlsx)</span><input id="hatchTemplate" type="file" accept=".xlsx"></label>
             <label class="field"><span>도면 1단위당 미터</span><input id="hatchMetres" type="number" value="1" min="0.000001" max="1000" step="any"></label>

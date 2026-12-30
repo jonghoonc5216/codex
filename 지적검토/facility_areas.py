@@ -1,6 +1,7 @@
 """Allocate DXF facility hatch areas to parcel rows in an Excel template."""
 from collections import defaultdict
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 import math
 import re
 import unicodedata
@@ -55,6 +56,30 @@ class Column:
         return get_column_letter(self.index)
 
 
+@dataclass(frozen=True)
+class TemplateLayout:
+    title: str
+    rows: dict
+    columns: dict[int, Column]
+    total_row: int | None
+    start: int
+    end: int
+    included_column: int
+    registered: dict[int, Decimal]
+
+
+def registered_area(value):
+    if isinstance(value, bool) or not isinstance(value, (float, int, str)):
+        return None
+    try:
+        amount = Decimal(str(value).strip().replace(",", ""))
+    except InvalidOperation:
+        return None
+    if amount.is_finite() and Decimal("1e-12") <= amount <= Decimal("1e12"):
+        return amount.normalize()
+    return None
+
+
 def template_layout(workbook, values):
     for sheet in workbook.worksheets:
         if sheet.sheet_state != "visible":
@@ -106,7 +131,20 @@ def template_layout(workbook, values):
                 planned = None
             columns[index] = Column(index, groups.get(index, "시설"), re.sub(r"\s+", " ", name), planned)
         if columns:
-            return sheet.title, rows, columns, total_row, start, end, headers["편입면적"]
+            ledger_names = core.HEADER_ALIASES["ledger_area"] - {"면적", "토지면적", "지적면적"}
+            ledger_names |= {"공부상면적", "공부상면적(토지대장)"}
+            measurement = {normalized(name) for name in ledger_names}
+            ledger_col = next((index for name, index in headers.items() if name in measurement), None)
+            registered = {}
+            if ledger_col is not None:
+                ledger_cells = values[sheet.title].iter_rows(
+                    min_row=start, max_row=end, min_col=ledger_col, max_col=ledger_col, values_only=True,
+                )
+                for r, (value,) in enumerate(ledger_cells, start):
+                    amount = registered_area(value)
+                    if amount is not None:
+                        registered[r] = amount
+            return TemplateLayout(sheet.title, rows, columns, total_row, start, end, headers["편입면적"], registered)
     raise ValueError("엑셀의 보이는 시트에서 '지번', '편입면적', 시설명 열이 있는 토지조서 양식을 찾지 못했습니다.")
 
 
@@ -197,29 +235,43 @@ class Hatch:
     basis: str
 
 
+@dataclass(frozen=True)
+class ParcelArea:
+    full: float
+    included: object
+
+    @property
+    def fully_included(self):
+        return self.full - self.included.area <= min(self.full * 0.0001, self.tolerance)
+
+    tolerance: float = 0.01
+
+
 @dataclass
 class FacilityPlan:
     template: object
-    layout: tuple
+    layout: TemplateLayout
     boundary: str
     site: object
     hatches: list[Hatch]
-    parcel_rows: dict
+    parcel_rows: dict[int, ParcelArea]
     rejected: list[str]
     factor: float
 
     def preview(self):
-        sheet, _, columns, *_ = self.layout
+        full_count = sum(parcel.fully_included for parcel in self.parcel_rows.values())
+        registered_count = sum(parcel.fully_included and row in self.layout.registered
+                               for row, parcel in self.parcel_rows.items())
         return {
-            "sheet": sheet, "boundary": self.boundary, "siteArea": round(self.site.area * self.factor, 2),
-            "columns": [{"id": c.index, "label": f"{c.group} · {c.name} ({c.letter})"} for c in columns.values()],
+            "sheet": self.layout.title, "boundary": self.boundary, "siteArea": round(self.site.area * self.factor, 2),
+            "columns": [{"id": c.index, "label": f"{c.group} · {c.name} ({c.letter})"} for c in self.layout.columns.values()],
             "hatches": [{"id": h.handle, "layer": h.layer, "labels": h.labels, "column": h.column,
                          "basis": h.basis, "area": round(h.geometry.area * self.factor, 2)} for h in self.hatches],
-            "rejected": self.rejected,
+            "rejected": self.rejected, "registeredRows": registered_count, "missingRegisteredRows": full_count - registered_count,
         }
 
 
-def locate_rows(review, boundary, site, rows):
+def locate_rows(review, boundary, site, rows, factor):
     roles = review.roles
     components = review.components
     if not components or roles["boundary"] != boundary:
@@ -240,31 +292,35 @@ def locate_rows(review, boundary, site, rows):
         if not possible and index not in review.excluded:
             continue
         shape = polygonal(make_valid(Polygon(parcel.vertices)))
-        if not shape.intersects(site):
+        if shape.is_empty or shape.area <= 0:
             continue
         if index in review.excluded:
             excluded.append(shape.intersection(site))
-            continue
         point = parcel.label_point or tuple(shape.representative_point().coords[0])
         area_name = review.admin_overrides.get(index) or core.admin_region_name_for_point(point, admin)
         region = tuple(normalized(value) for value in core.split_legal_location(area_name))
         keys = [key for key in possible if all(not expected or expected == actual
                                                 for expected, actual in zip(key[:2], region))]
         if len(keys) == 1 and len(rows[keys[0]]) == 1:
-            keyed_parts[rows[keys[0]][0]].append(shape.intersection(site))
+            keyed_parts[rows[keys[0]][0]].append(shape)
     excluded_area = union_all(excluded)
-    rows_by_shape = {row: union_all(parts).difference(excluded_area) for row, parts in keyed_parts.items()}
-    ids = list(rows_by_shape)
-    shapes = list(rows_by_shape.values())
+    ids = list(keyed_parts)
+    shapes = [union_all(parts) for parts in keyed_parts.values()]
     tree = STRtree(shapes)
+    parcels_by_row = {}
     for index, shape in enumerate(shapes):
+        if not shape.intersects(site):
+            continue
         # A cadastral polygon can surround differently numbered interior parcels.
         # CAD often stores its outer ring and the islands as independent closed polylines.
         islands = [shapes[i] for i in tree.query(shape, predicate="intersects")
                    if 0 < shapes[i].area < shape.area - 0.000001 and shapes[i].difference(shape).area < 0.000001]
         if islands:
-            rows_by_shape[ids[index]] = shape.difference(union_all(islands))
-    return rows_by_shape
+            shape = shape.difference(union_all(islands))
+        clipped = shape.intersection(site).difference(excluded_area)
+        if clipped.area > 0:
+            parcels_by_row[ids[index]] = ParcelArea(shape.area, clipped, 0.01 / factor)
+    return parcels_by_row
 
 
 def plan_facility_areas(review, template, metres_per_unit=1.0, split_layer=""):
@@ -273,7 +329,7 @@ def plan_facility_areas(review, template, metres_per_unit=1.0, split_layer=""):
     factor = metres_per_unit ** 2
     precision = 0.005 / metres_per_unit
     layout = read_template(template)
-    _, rows, columns, *_ = layout
+    rows, columns = layout.rows, layout.columns
     try:
         model = ezdxf.readfile(review.path).modelspace()
     except ezdxf.DXFError as error:
@@ -319,14 +375,38 @@ def plan_facility_areas(review, template, metres_per_unit=1.0, split_layer=""):
             hatches.append(Hatch(handle, entity.dxf.layer, piece, names, column, basis))
     if not hatches:
         raise ValueError("선택한 구역계 안에 면적을 계산할 HATCH 객체가 없습니다.")
-    parcel_rows = locate_rows(review, boundary, site, rows)
+    parcel_rows = locate_rows(review, boundary, site, rows, factor)
     if not parcel_rows:
         raise ValueError("도면의 행정구역·지번과 엑셀 양식의 행을 연결하지 못했습니다. 레이어와 양식의 지번을 확인해주세요.")
     return FacilityPlan(template, layout, boundary, site, hatches, parcel_rows, rejected, factor)
 
 
+def prorate(area, weights):
+    places = max(1, -area.as_tuple().exponent)
+    unit = Decimal(1).scaleb(-places)
+    weights = {key: Decimal(str(weight)) for key, weight in weights.items()}
+    target_units = int(area / unit)
+    total_weight = sum(weights.values())
+    shares = {key: weight * target_units / total_weight for key, weight in weights.items()}
+    units = {key: int(share.to_integral_value(rounding=ROUND_FLOOR)) for key, share in shares.items()}
+    remainder = target_units - sum(units.values())
+    priority = sorted(shares, key=lambda key: shares[key] - units[key], reverse=True)
+    for key in priority[:remainder]:
+        units[key] += 1
+    return {key: float(amount * unit) for key, amount in units.items()}
+
+
+@dataclass
+class FacilityResult:
+    values: dict
+    areas: dict
+    pending: dict
+    corrections: dict
+    totals: dict
+
+
 def facility_values(plan, mapping):
-    _, _, columns, *_ = plan.layout
+    columns = plan.layout.columns
     if not isinstance(mapping, dict) or set(mapping) != {h.handle for h in plan.hatches} or any(
         value is not None and (type(value) is not int or value not in columns) for value in mapping.values()
     ):
@@ -339,39 +419,94 @@ def facility_values(plan, mapping):
     if not by_column:
         raise ValueError("엑셀에 반영할 해치의 시설 열을 한 개 이상 선택해주세요.")
     row_ids = list(plan.parcel_rows)
-    parcels = list(plan.parcel_rows.values())
+    parcels = [parcel.included for parcel in plan.parcel_rows.values()]
     tree = STRtree(parcels)
     values = {}
     areas = {}
+    weights = defaultdict(dict)
     for col, geometries in by_column.items():
         facility = union_all(geometries)
         parts = {row_ids[i]: facility.intersection(parcels[i]) for i in tree.query(facility, predicate="intersects")}
         values[col] = {row: part.area * plan.factor for row, part in parts.items() if part.area * plan.factor >= 0.001}
+        for row, area in values[col].items():
+            weights[row][col] = area
         areas[col] = (facility.area * plan.factor, union_all(list(parts.values())).area * plan.factor)
+    pending_cad = {}
+    for hatch in plan.hatches:
+        if mapping[hatch.handle] is not None:
+            continue
+        pending_cad[hatch.handle] = {}
+        for index in tree.query(hatch.geometry, predicate="intersects"):
+            area = hatch.geometry.intersection(parcels[index]).area * plan.factor
+            if area >= 0.001:
+                row = row_ids[index]
+                pending_cad[hatch.handle][row] = area
+                weights[row][hatch.handle] = area
+    pending = {handle: entries.copy() for handle, entries in pending_cad.items()}
     matched = [h.geometry for h in plan.hatches if mapping[h.handle] is not None]
-    all_area = union_all([h.geometry for h in plan.hatches]).area * plan.factor
+    hatch_union = union_all([h.geometry for h in plan.hatches])
     matched_area = union_all(matched).area * plan.factor
+    cad_total = math.fsum(area for entries in values.values() for area in entries.values())
+    corrections = {}
+    missing_registered = 0
+    for row, parcel in plan.parcel_rows.items():
+        if not parcel.fully_included:
+            continue
+        registered = plan.layout.registered.get(row)
+        full = parcel.full * plan.factor
+        if registered is None:
+            missing_registered += 1
+            corrections[row] = (full, None, sum(amount for key, amount in weights[row].items() if isinstance(key, int)),
+                                sum(amount for key, amount in weights[row].items() if isinstance(key, str)), None)
+            continue
+        uncovered = parcel.included.difference(hatch_union).area * plan.factor
+        if not weights[row] or uncovered > min(0.01, full * 0.0001):
+            weights[row][None] = uncovered or full
+        apportioned = prorate(registered, weights[row])
+        for key, amount in apportioned.items():
+            if isinstance(key, int):
+                values[key][row] = amount
+            elif isinstance(key, str):
+                pending[key][row] = amount
+        corrections[row] = (full, registered, sum(amount for key, amount in apportioned.items() if isinstance(key, int)),
+                            sum(amount for key, amount in apportioned.items() if isinstance(key, str)), apportioned.get(None, 0))
     totals = {
-        "area": sum(sum(entries.values()) for entries in values.values()),
+        "area": math.fsum(area for entries in values.values() for area in entries.values()), "cadArea": cad_total,
         "unassigned": sum(1 for h in plan.hatches if mapping[h.handle] is None),
         "matchedRows": len(plan.parcel_rows), "facilityCount": len(values),
-        "siteArea": plan.site.area * plan.factor, "hatchCoverage": all_area, "mappedCoverage": matched_area,
+        "siteArea": plan.site.area * plan.factor, "hatchCoverage": hatch_union.area * plan.factor, "mappedCoverage": matched_area,
         "overlap": max(0, sum(area for area, _ in areas.values()) - matched_area),
-        "parcelOverlap": max(0, sum(sum(entries.values()) for entries in values.values())
-                             - sum(covered for _, covered in areas.values())),
+        "parcelOverlap": max(0, cad_total - sum(covered for _, covered in areas.values())),
         "unmatchedParcelArea": sum(max(0, area - covered) for area, covered in areas.values()),
+        "registeredRows": len(corrections) - missing_registered, "missingRegisteredRows": missing_registered,
     }
-    return values, areas, totals
+    return FacilityResult(values, areas, {handle: (entries, pending[handle]) for handle, entries in pending_cad.items()},
+                          corrections, totals)
 
 
 def write_facility_workbook(plan, mapping, destination):
-    values, areas, totals = facility_values(plan, mapping)
-    title, rows, columns, total_row, start, end, _ = plan.layout
+    result = facility_values(plan, mapping)
+    values, totals = result.values, result.totals
+    layout = plan.layout
+    title, rows, columns, total_row, start, end = layout.title, layout.rows, layout.columns, layout.total_row, layout.start, layout.end
     workbook = load_workbook(plan.template, keep_links=True)
     sheet = workbook[title]
     for col, row_values in values.items():
         for row in plan.parcel_rows:
             sheet.cell(row, col).value = row_values.get(row)
+    for row, (_, registered, *_) in result.corrections.items():
+        if registered is None:
+            continue
+        sheet.cell(row, layout.included_column).value = float(registered)
+        # Clear prior values from unused facility leaf columns on a recalculated row.
+        for col in columns.keys() - values.keys():
+            sheet.cell(row, col).value = None
+        decimals = max(1, -registered.as_tuple().exponent)
+        if decimals > 1:
+            for col in [layout.included_column, *values]:
+                cell = sheet.cell(row, col)
+                if cell.value is not None:
+                    cell.number_format = "#,##0." + "0" * decimals
     if total_row:
         # Some template subtotals cover only part of the facility detail range.
         group_start = min(columns)
@@ -385,11 +520,12 @@ def write_facility_workbook(plan, mapping, destination):
                 total.value = f"=SUM({letter}{start}:{letter}{end})"
     audit = workbook.create_sheet("해치 면적 검토")
     audit.append(["해치 면적 검토", "출력 시트", title, "구역계", plan.boundary])
-    audit.append(["구역계 면적", "해치가 덮는 면적", "시설 열 연결 면적", "시설 열 간 겹침", "필지로 배정되지 않은 면적", "필지에 입력한 면적"])
+    audit.append(["구역계 면적(CAD)", "해치가 덮는 면적(CAD)", "시설 열 연결 면적(CAD)", "시설 열 간 겹침(CAD)", "필지 미배정 면적(CAD)", "시설별 입력 면적(적용)"])
     audit.append([totals[name] for name in ("siteArea", "hatchCoverage", "mappedCoverage", "overlap", "unmatchedParcelArea", "area")])
     audit.append(["엑셀에서 연결하지 못한 필지 행", sum(map(len, rows.values())) - totals["matchedRows"],
                   "시설 열 미지정 해치", totals["unassigned"], "필지 경계 겹침(㎡)", totals["parcelOverlap"]])
-    audit.append(["기입 범위", "시설이 지정된 열과 도면에서 연결된 필지 행에 계산값을 반영했습니다."])
+    audit.append(["공부면적 적용 필지", totals["registeredRows"], "공부면적 미확인 전체편입 필지", totals["missingRegisteredRows"],
+                  "시설별 입력 전 면적(CAD)", totals["cadArea"]])
     audit.append([])
     audit.append(["해치 번호", "해치 레이어", "도면 글씨", "엑셀 시설 열", "구역계 내 해치 면적(㎡)", "대응 근거"])
     for hatch in plan.hatches:
@@ -401,35 +537,34 @@ def write_facility_workbook(plan, mapping, destination):
     for note in plan.rejected:
         audit.append([note])
     audit.append([])
-    audit.append(["열", "구역", "시설명", "해치 합집합 면적(㎡)", "필지에 배정된 면적(㎡)", "양식 계획면적(㎡)"])
-    for col, (area, covered) in sorted(areas.items()):
+    audit.append(["열", "구역", "시설명", "해치 합집합 면적(CAD)", "필지 배정 면적(CAD)", "양식 계획면적(㎡)", "시설별 입력 면적(적용)"])
+    for col, (area, covered) in sorted(result.areas.items()):
         item = columns[col]
-        audit.append([item.letter, item.group, item.name, area, covered, item.planned])
+        audit.append([item.letter, item.group, item.name, area, covered, item.planned, sum(values[col].values())])
+    layouts = {row: key for key, indices in rows.items() for row in indices}
+    audit.append([])
+    audit.append(["공부면적 반영 내역", "면", "리", "지번", "전체 필지 CAD 면적(㎡)", "공부면적(㎡)", "시설 열 입력(㎡)",
+                  "미지정 해치 몫(㎡)", "해치 없는 구간 몫(㎡)"])
+    for row, (full, registered, assigned, pending, uncovered) in sorted(result.corrections.items()):
+        audit.append([row, *layouts[row], full, float(registered) if registered is not None else None, assigned, pending, uncovered])
     unassigned = [h for h in plan.hatches if mapping[h.handle] is None]
     if unassigned:
         unassigned_sheet = workbook.create_sheet("미지정 해치별 필지면적")
-        unassigned_sheet.append(["해치 번호", "레이어", "도면 글씨", "면", "리", "지번", "편입 면적(㎡)", "양식 행"])
-        layouts = {row: key for key, indices in rows.items() for row in indices}
-        row_ids = list(plan.parcel_rows)
-        shapes = list(plan.parcel_rows.values())
-        tree = STRtree(shapes)
+        unassigned_sheet.append(["해치 번호", "레이어", "도면 글씨", "면", "리", "지번", "CAD 면적(㎡)", "적용 면적(㎡)", "양식 행"])
         for hatch in unassigned:
-            for index in sorted(tree.query(hatch.geometry, predicate="intersects"), key=lambda i: row_ids[i]):
-                area = hatch.geometry.intersection(shapes[index]).area * plan.factor
-                if area >= 0.001:
-                    row = row_ids[index]
-                    unassigned_sheet.append([hatch.handle, hatch.layer, ", ".join(hatch.labels),
-                                             *layouts[row][:2], layouts[row][2], area, row])
+            cad, applied = result.pending[hatch.handle]
+            for row, area in sorted(cad.items()):
+                unassigned_sheet.append([hatch.handle, hatch.layer, ", ".join(hatch.labels), *layouts[row], area, applied[row], row])
         unassigned_sheet.freeze_panes = "D2"
         unassigned_sheet.auto_filter.ref = unassigned_sheet.dimensions
-        for column, width in zip("ABCDEFGH", (15, 24, 44, 14, 14, 15, 19, 11)):
+        for column, width in zip("ABCDEFGHI", (15, 24, 44, 14, 14, 15, 19, 19, 11)):
             unassigned_sheet.column_dimensions[column].width = width
     audit.freeze_panes = "D8"
-    for column, width in zip("ABCDEF", (27, 25, 44, 56, 26, 38)):
+    for column, width in zip("ABCDEFGHI", (27, 25, 44, 56, 26, 38, 23, 23, 23)):
         audit.column_dimensions[column].width = width
     for report in [audit] + ([unassigned_sheet] if unassigned else []):
         for row in report:
-            heading = row[0].value in {"해치 면적 검토", "구역계 면적", "해치 번호", "열"} or row[0].row == 1
+            heading = row[0].value in {"해치 면적 검토", "구역계 면적(CAD)", "해치 번호", "열", "공부면적 반영 내역"} or row[0].row == 1
             for cell in row:
                 if cell.data_type == "f":  # Source text in the audit is always literal data.
                     cell.data_type = "s"

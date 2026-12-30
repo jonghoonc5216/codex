@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
 const maxSize = 64 * 1024 * 1024;
 const published = location.origin === "https://jonghoonc5216.github.io";
-const apiBase = published ? "http://127.0.0.1:8768" : "";
+const apiBase = published ? "http://127.0.0.1:8769" : "";
 const state = {
   connected: false, launching: false, rememberedKey: false, savingKey: false,
   outdatedTool: false,
@@ -697,6 +697,8 @@ byId("analyzeHatches").addEventListener("click", () => run("해치와 구역계,
   const updateSummary = () => {
     const missing = state.hatchChoices.filter(({ input }) => !input.value).length;
     byId("hatchSummary").textContent = `${result.sheet} · ${result.boundary} · 해치 ${result.hatches.length}개 · 미지정 ${missing}개`
+      + ` · 공부면적 적용 대상 ${number.format(result.registeredRows)}필지`
+      + (result.missingRegisteredRows ? ` · 전체편입 중 공부면적 미확인 ${number.format(result.missingRegisteredRows)}필지` : "")
       + (result.rejected.length ? ` · 중복 제거 ${result.rejected.length}개` : "");
   };
   const options = document.createDocumentFragment();
@@ -737,6 +739,8 @@ byId("exportHatches").addEventListener("click", () => run("시설별 편입 엑�
   link.hidden = false;
   const total = result.totals;
   byId("hatchTotal").textContent = `시설 ${total.facilityCount}개 · 필지에 입력한 면적 ${number.format(total.area)}㎡`
+    + ` · 전체편입 공부면적 적용 ${number.format(total.registeredRows)}필지`
+    + (total.missingRegisteredRows ? ` · 공부면적 미확인 ${number.format(total.missingRegisteredRows)}필지` : "")
     + (total.unassigned ? ` · 미지정 해치 ${total.unassigned}개` : "")
     + " · 배정되지 않은 면적은 엑셀의 해치 면적 검토 시트에서 확인하세요.";
   showStatus("시설별 엑셀을 생성했습니다.");
@@ -778,8 +782,8 @@ async function connect() {
     });
     if (!response.ok) throw new Error();
     const info = await response.json();
-    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 7;
-    if (info.app !== "l-jijeok-pc" || info.protocol !== 7) throw new Error();
+    state.outdatedTool = info.app === "l-jijeok-pc" && info.protocol !== 8;
+    if (info.app !== "l-jijeok-pc" || info.protocol !== 8) throw new Error();
     state.connected = true;
     state.rememberedKey = info.rememberedKey === true;
     if (state.rememberedKey) byId("rememberKey").checked = true;
