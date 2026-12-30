@@ -7,6 +7,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
+from itertools import groupby
 from pathlib import Path
 from typing import Iterable
 from xml.etree.ElementTree import fromstring
@@ -113,6 +114,7 @@ class ExtractResult:
     labor_sector: str = "건설"
     quantity_plan: dict | None = None
     labor_rate_year: int | None = None
+    quantity_company_format: bool = False
 
 
 def normalize_text(value: object) -> str:
@@ -1385,19 +1387,21 @@ def write_amount_task_block(
     prepare_amount_row(sheet, start_row, row_styles["detail_task"], 18.0)
     workload_row = amount_entry_row(task)
     sheet.cell(row=start_row, column=1).value = amount_ref(workload_sheet_name, "A", workload_row)
+    labor_rows = task.get("labor_rows", AMOUNT_LABOR_ROWS)
     labor_start = start_row + 1
-    labor_end = start_row + len(AMOUNT_LABOR_ROWS)
+    labor_end = start_row + len(labor_rows)
     sheet.cell(row=start_row, column=8).value = f"=SUM(H{labor_start}:H{labor_end})"
 
-    for offset, (label, workload_column, rate_ref) in enumerate(AMOUNT_LABOR_ROWS):
+    for offset, (label, workload_column, rate_ref) in enumerate(labor_rows):
         row = labor_start + offset
-        style_key = f"labor{offset}"
+        style_key = f"labor{min(offset, len(AMOUNT_LABOR_ROWS) - 1)}"
         prepare_amount_row(sheet, row, row_styles[style_key], 18.0)
         sheet.cell(row=row, column=1).value = label
         sheet.cell(row=row, column=3).value = amount_ref(workload_sheet_name, workload_column, workload_row)
-        sheet.cell(row=row, column=4).value = "인"
+        sheet.cell(row=row, column=4).value = task.get("unit", "인")
         sheet.cell(row=row, column=7).value = f"={rate_ref}"
-        sheet.cell(row=row, column=8).value = f"=ROUNDDOWN(G{row}*C{row},0)"
+        rounding = "ROUND" if "labor_rows" in task else "ROUNDDOWN"
+        sheet.cell(row=row, column=8).value = f"={rounding}(G{row}*C{row},0)"
     return start_row
 
 
@@ -1446,7 +1450,7 @@ def rebuild_amount_dynamic_area(sheet, workload_sheet_name: str, entries: list[d
                     task_row = write_amount_task_block(sheet, current_row, task, workload_sheet_name, row_styles)
                     detail_rows[amount_entry_row(task)] = task_row
                     child_total_rows.append(task_row)
-                    current_row += 1 + len(AMOUNT_LABOR_ROWS)
+                    current_row += 1 + len(task.get("labor_rows", AMOUNT_LABOR_ROWS))
             sheet.cell(row=parent_row, column=8).value = amount_add_formula(child_total_rows)
             detail_top_rows.append(parent_row)
         else:
@@ -1455,7 +1459,7 @@ def rebuild_amount_dynamic_area(sheet, workload_sheet_name: str, entries: list[d
                     task_row = write_amount_task_block(sheet, current_row, task, workload_sheet_name, row_styles)
                     detail_rows[amount_entry_row(task)] = task_row
                     detail_top_rows.append(task_row)
-                    current_row += 1 + len(AMOUNT_LABOR_ROWS)
+                    current_row += 1 + len(task.get("labor_rows", AMOUNT_LABOR_ROWS))
 
     prepare_amount_row(sheet, summary_start, row_styles["summary_overall"], 24.0)
     overall = sheet.cell(row=summary_start, column=1)
@@ -2015,6 +2019,7 @@ def configure_cover_sheet(
         sheet["B34"] = '="  - 면    적 : "&Q33&"㎡"'
     if area is not None:
         sheet["Q34"] = area
+        sheet["B34"] = '=IF(ISNUMBER(Q34),"  - 면    적 : "&TEXT(Q34,IF(MOD(Q34,1)=0,"#,##0","#,##0.###"))&"㎡","")'
 
     for row in range(37, 49):
         sheet[f"Q{row}"] = None
@@ -2162,6 +2167,33 @@ def quantity_formula(expression, refs):
     raise ValueError("지원하는 작업량 산식을 확인해 주세요.")
 
 
+def quantity_field_value(field, refs):
+    if field.get("area"):
+        value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34"
+    elif field.get("expression") is not None:
+        expression = quantity_formula(field["expression"],refs)
+        if field.get("decimals") is not None:
+            decimals = int(field["decimals"])
+            expression = f"ROUND({expression},{decimals})"
+        value = "=" + expression
+    elif field.get("derived") == "survey-area":
+        value = f'=ROUND(MAX(0.9,0.8+20000/{refs["area"]}),2)'
+    elif field.get("derived") == "traffic-area":
+        value = f'=ROUND((MAX({refs["area"]},30000)/100000)^0.6,{field["decimals"]})'
+    elif field.get("derived") == "traffic-population":
+        minimum, base, decimals = field["minimum"], field["base"], field["decimals"]
+        value = f'=ROUND((MAX({refs["population"]},{minimum})/{base})^0.4,{decimals})'
+    elif field.get("derived") == "evaluation-scope":
+        value = f'=({refs["scope"]}/{refs["basis-scope"]})^0.4'
+    elif field.get("derived") == "evaluation-project":
+        value = f'=IF({refs["project-kind"]}=0,{refs["road-weight"]},{refs["project-kind"]})'
+    elif field.get("derived") == "evaluation-mode":
+        value = f'=IF({refs["assessment-mode"]}=2,1,{refs["assessment-mode"]})'
+    else:
+        value = field["value"]
+    return value
+
+
 def fill_quantity_sheet(sheet, result):
     plan = result.quantity_plan
     sheet["A1"] = result.pdf_path.stem
@@ -2174,29 +2206,7 @@ def fill_quantity_sheet(sheet, result):
     refs, conditional_factors = {}, {}
     for row, field in enumerate(plan["fields"], 2):
         sheet.cell(row, 9, field["label"]).data_type = "s"
-        if field.get("area"):
-            value = f"={quote_sheet_ref(COVER_SHEET)}$Q$34"
-        elif field.get("expression") is not None:
-            expression = quantity_formula(field["expression"],refs)
-            if field.get("decimals") is not None:
-                decimals = int(field["decimals"])
-                expression = f"ROUND({expression},{decimals})"
-            value = "=" + expression
-        elif field.get("derived") == "survey-area":
-            value = f'=ROUND(MAX(0.9,0.8+20000/{refs["area"]}),2)'
-        elif field.get("derived") == "traffic-area":
-            value = f'=ROUND((MAX({refs["area"]},30000)/100000)^0.6,{field["decimals"]})'
-        elif field.get("derived") == "traffic-population":
-            minimum, base, decimals = field["minimum"], field["base"], field["decimals"]
-            value = f'=ROUND((MAX({refs["population"]},{minimum})/{base})^0.4,{decimals})'
-        elif field.get("derived") == "evaluation-scope":
-            value = f'=({refs["scope"]}/{refs["basis-scope"]})^0.4'
-        elif field.get("derived") == "evaluation-project":
-            value = f'=IF({refs["project-kind"]}=0,{refs["road-weight"]},{refs["project-kind"]})'
-        elif field.get("derived") == "evaluation-mode":
-            value = f'=IF({refs["assessment-mode"]}=2,1,{refs["assessment-mode"]})'
-        else:
-            value = field["value"]
+        value = quantity_field_value(field, refs)
         sheet.cell(row, 10, value).number_format = "#,##0.######"
         refs[field["key"]] = f"$J${row}"
         if field.get("when") == {"key": "assessment-mode", "value": 2}:
@@ -2261,6 +2271,333 @@ def fill_quantity_sheet(sheet, result):
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
     sheet.page_setup.fitToWidth = 1
     sheet.page_setup.fitToHeight = 0
+
+
+def quantity_company_input(ref, field):
+    limits = [f"ISNUMBER({ref})", f'{ref}>={field.get("min", 0)}']
+    if field.get("max") is not None:
+        limits.append(f'{ref}<={field["max"]}')
+    if field.get("integer"):
+        limits.append(f"MOD({ref},1)=0")
+    if field.get("choices"):
+        choices = ",".join(f"{ref}={float(value)}" for value, _ in field["choices"])
+        limits.append(f"OR({choices})")
+    value = ref
+    if field.get("decimals") is not None:
+        value = f'ROUND({ref},{int(field["decimals"])})'
+    return f'IF(AND({",".join(limits)}),{value},NA())'
+
+
+def write_quantity_company_controls(sheet, result, start, ratio_ref, header_columns):
+    refs = {"ratio": ratio_ref}
+    for offset, (heading, width) in enumerate((
+        ("산식 입력 기준", 39), ("입력값 / 산식값", 17), ("직접 입력 (선택)", 19),
+        ("계산 기준값", 17), ("선택값 기준", 52),
+    )):
+        column = start + offset
+        cell = sheet.cell(1, column, heading)
+        cell.font = Font(name=COMPANY_FORMAT["font"], size=10, bold=True)
+        cell.fill = copy.copy(WORKLOAD_CONTEXT_FILL)
+        sheet.column_dimensions[get_column_letter(column)].width = width
+
+    fields = [field for field in result.quantity_plan["fields"] if field["key"] != "ratio"]
+    source_column, override_column, active_column = map(get_column_letter, range(start + 1, start + 4))
+    for row, field in enumerate(fields, 2):
+        key = field["key"]
+        source = f"${source_column}${row}"
+        override = f"${override_column}${row}"
+        label = sheet.cell(row, start, field["label"])
+        label.data_type = "s"
+        calculated = field.get("expression") is not None or field.get("derived") is not None or field.get("area")
+        value = quantity_field_value(field, refs)
+        if field.get("hidden") and not calculated and not field.get("area"):
+            value = None
+        sheet.cell(row,start + 1).value = value
+
+        if field.get("area"):
+            cover_area = f"{quote_sheet_ref(COVER_SHEET)}$Q$34"
+            linked = f"IF(AND(ISNUMBER({cover_area}),{cover_area}>0),{source},NA())"
+            active = f'IF({override}="",{linked},{quantity_company_input(override,{"min":.000001})})'
+            sheet.cell(row,start + 4,"갑지 Q34 사업면적 사용. 직접 입력값은 이 항목에 적용")
+        elif calculated:
+            typed = quantity_company_input(override,{"min":0})
+            active = f'IF({override}="",{source},{typed})'
+            sheet.cell(row,start + 4,"직접 입력 칸이 비어 있으면 산식값 적용")
+        else:
+            active = quantity_company_input(source,field)
+            if choices := field.get("choices"):
+                sheet.cell(row,start + 4,", ".join(f"{code}  {name}" for code,name in choices)).data_type = "s"
+
+        if when := field.get("when"):
+            controller = refs[when["key"]]
+            alternatives = when.get("values", [when.get("value")])
+            tests = ",".join(f"{controller}={float(choice)}" for choice in alternatives)
+            fallback = field.get("otherwise", field.get("initial",0))
+            active = f"IF(OR({tests}),{active},{float(fallback)})"
+        sheet.cell(row,start + 3,"=" + active)
+        current = f"${active_column}${row}"
+        if key in header_columns:
+            header_cell = sheet.cell(3, header_columns[key], "=" + current)
+            refs[key] = f"${header_cell.column_letter}$3"
+        else:
+            refs[key] = current
+        for column in range(start,start + 5):
+            cell = sheet.cell(row,column)
+            if column in (start + 1,start + 2,start + 3):
+                cell.number_format = "#,##0.0#####"
+            set_font_style(cell, size=10, color="295784" if (
+                column == start + 2 and calculated or column == start + 1 and not calculated and not field.get("area")
+            ) else None)
+
+    source_pages = ", ".join(map(str,result.coefficient_pages))
+    source_lines = [f"기준인원수 PDF {result.header_lines[0]}"]
+    if source_pages:
+        source_lines.append(f"환산·보정계수 PDF {source_pages}쪽")
+    for row, line in enumerate(source_lines, len(fields) + 3):
+        sheet.cell(row,start,line).data_type = "s"
+    ratio_row = len(fields) + len(source_lines) + 3
+    sheet.cell(ratio_row,start,"적용비율 (상단)")
+    sheet.cell(ratio_row,start + 3,"=" + quantity_company_input(ratio_ref,{})).number_format = "0.0%"
+    refs["ratio"] = f"${active_column}${ratio_row}"
+    return refs
+
+
+def quantity_task_key(row):
+    return (
+        row["label"], row.get("basisUnit"), row.get("quantity"), row.get("divisor",1),
+        tuple(row.get("corrections", ())), tuple(row.get("additions", ())),
+    )
+
+
+def quantity_company_tasks(rows):
+    for key, group in groupby(rows, key=quantity_task_key):
+        grades = {}
+        for row in group:
+            if row["rateKey"] in grades:
+                yield key, grades
+                grades = {}
+            grades[row["rateKey"]] = row["basis"]
+        yield key, grades
+
+
+def fill_quantity_company_workload(sheet, result):
+    plan = result.quantity_plan
+    grades = {row["rateKey"]:row for row in plan["rows"]}
+    grades = sorted(grades.values(),key=lambda item:(item.get("rateIndex",99),item["rateLabel"]))
+    grade_width = max(6,len(grades))
+    raw_start, adjusted_start, remark = 2, 2 + grade_width, 2 + grade_width * 2
+    remark_letter = get_column_letter(remark)
+    ratio_ref = f"${remark_letter}$3"
+
+    prepare_workload_template_sheet(sheet)
+    data_start, _, original_total = find_workload_block(sheet)
+    header_row = find_workload_header_row(sheet)
+    delete_workload_first_column(sheet)
+    division_style = sheet.cell(header_row,1)._style
+    for merged in list(sheet.merged_cells.ranges):
+        sheet.unmerge_cells(str(merged))
+    # Keep the company's first and last grade borders when a seventh grade is present.
+    before = [2,3,4,5,6,7] if grade_width == 6 else [2,*([3] * (grade_width - 2)),7]
+    after = [column + 6 for column in before]
+    template_columns = [1,*before,*after,14]
+    def line_style(row):
+        style = snapshot_row_style(sheet,row,max_column=14)
+        style["cells"] = [style["cells"][column - 1] for column in template_columns]
+        return style
+    top_styles = [line_style(row) for row in range(1, data_start)]
+    data_style, total_style = line_style(data_start), line_style(original_total)
+    sheet.delete_rows(1,sheet.max_row)
+    for row, style in enumerate(top_styles,1):
+        apply_row_style_snapshot(sheet,row,style)
+
+    sheet["A1"] = f"<{result.pdf_path.stem} 직접인력 소요작업량 산정>"
+    sheet["A2"] = "환산·보정계수"
+    sheet["A3"] = "적용값"
+    for row in (2,3):
+        for column in range(1,remark+1):
+            sheet.cell(row,column).fill = PatternFill()
+    sheet.cell(2,remark,"적용비율")
+    sheet.cell(3,remark,next(field["value"] for field in plan["fields"] if field["key"] == "ratio") / 100)
+    sheet.cell(3,remark).number_format = "0.0%"
+    sheet.cell(header_row,1,"구분")._style = division_style
+    sheet.cell(header_row,raw_start,"보 정 전")
+    sheet.cell(header_row,adjusted_start,"보 정 후")
+    sheet.cell(header_row,remark,"비   고")
+    sheet.cell(header_row+1,remark,"보정계수")
+    sheet.cell(header_row+1,remark+1,"개별 적용값")
+    grade_columns = {}
+    amount_rates = []
+    for offset, grade in enumerate(grades):
+        label = grade["rateLabel"]
+        short_label = label.removesuffix("기술자")
+        for column in (raw_start+offset,adjusted_start+offset):
+            cell = sheet.cell(header_row+1,column,short_label)
+            cell.alignment = Alignment(horizontal="center",vertical="center",shrink_to_fit=True)
+        grade_columns[grade["rateKey"]] = (raw_start+offset,adjusted_start+offset)
+        amount_rates.append((label,grade["rateKey"]))
+    sheet.merge_cells(start_row=1,start_column=1,end_row=1,end_column=remark)
+    sheet["A1"].alignment = Alignment(vertical="center",shrink_to_fit=True)
+    sheet.merge_cells(start_row=header_row,start_column=1,end_row=header_row+1,end_column=1)
+    for start in (raw_start,adjusted_start):
+        sheet.merge_cells(start_row=header_row,start_column=start,end_row=header_row,end_column=start+grade_width-1)
+
+    tasks = list(quantity_company_tasks(plan["rows"]))
+    groups = []
+    next_row = data_start
+    for parent, group in groupby(tasks, key=lambda task:task[0][0].rpartition(" · ")[0]):
+        if parent:
+            groups.append((next_row,parent,[]))
+            next_row += 1
+        children = groups[-1][2] if parent else None
+        for task in group:
+            name = task[0][0].rpartition(" · ")[2]
+            item = (next_row,name,task)
+            if children is not None:
+                children.append(item)
+            else:
+                groups.append(item)
+            next_row += 1
+    total_row = next_row
+    last_note_row = total_row + len(result.note_lines)
+    for row in range(data_start,total_row):
+        apply_row_style_snapshot(sheet,row,data_style)
+        sheet.row_dimensions[row].height = COMPANY_FORMAT["workload"]["detailRowHeight"]
+    apply_row_style_snapshot(sheet,total_row,total_style)
+    sheet.cell(total_row,1,"소 계")
+    sheet.row_dimensions[total_row].height = 24
+
+    applied_keys = {key for (_, _, quantity, _, corrections, additions), _ in tasks
+                    for key in (quantity, *corrections, *additions)}
+    controls_for_header = [
+        field for field in plan["fields"] if (field.get("expression") is not None or field.get("derived")
+        or field["key"].startswith(("alpha-","qty-")) or field["key"][:1] in "①②③④⑤⑥⑦⑧⑨⑩㉮㉯㉰㉱㉲")
+        and field["key"] in applied_keys and not field.get("hidden")
+    ]
+    headers = dict(zip(range(2,remark),controls_for_header))
+    refs = write_quantity_company_controls(sheet,result,remark+3,ratio_ref,
+        {field["key"]:column for column,field in headers.items()})
+    ratio_ref = refs["ratio"]
+    amount_choices = {key:(label,f"$P${5+index}") for index,(label,key) in enumerate(amount_rates)}
+    for column, field in headers.items():
+        key = field["key"]
+        alpha = re.fullmatch(r"alpha-(\d+(?:-\d+)?)",key)
+        label = f"보정 α{alpha[1]}" if alpha else field["label"].removesuffix(" 보정계수").removesuffix(" 환산계수")
+        text = sheet.cell(2,column,label)
+        text.alignment = Alignment(horizontal="center",vertical="center",wrap_text=True)
+        set_font_style(text,color="000000")
+        value = sheet.cell(3,column)
+        value.alignment = Alignment(horizontal="center",vertical="center",shrink_to_fit=True)
+        value.number_format = "0.0#####"
+    sheet.row_dimensions[2].height = max(sheet.row_dimensions[2].height or 0, 52)
+
+    def write_task(row, name, data):
+        (_, basis_unit, quantity, divisor, corrections, additions), grade_amounts = data
+        if basis_unit:
+            name += f" ({basis_unit})"
+        label = sheet.cell(row,1,name)
+        label.data_type = "s"
+        label.alignment = Alignment(wrap_text=True,vertical="center")
+        if len(name) > 26:
+            sheet.row_dimensions[row].height = max(sheet.row_dimensions[row].height or 0, 15 * math.ceil(len(name) / 24))
+        multipliers = [refs[key] for key in ((quantity,) if quantity else ()) + corrections]
+        term = "*".join(multipliers) or "1"
+        if divisor != 1:
+            term = f"({term})/{divisor}"
+        override = sheet.cell(row,remark+1)
+        override.number_format = "0.0#####"
+        set_font_style(override,color="295784")
+        factor = sheet.cell(row,remark,f'=IF({override.coordinate}="",({term})*{ratio_ref},{quantity_company_input(override.coordinate,{})})')
+        factor.number_format = "0.0#####"
+        factor.alignment = Alignment(horizontal="right",vertical="center",shrink_to_fit=True)
+        set_font_style(factor,bold=True,color="FF0000")
+        additional = "+(" + "+".join(refs[key] for key in additions) + f")*{ratio_ref}" if additions else ""
+        labor_rows = []
+        for grade_key, (raw,adjusted) in grade_columns.items():
+            if grade_key not in grade_amounts:
+                continue
+            raw_cell = sheet.cell(row,raw,grade_amounts[grade_key])
+            out_cell = sheet.cell(row,adjusted,f'=ROUND({raw_cell.coordinate}*{factor.coordinate}{additional},{plan["rounding"]})')
+            for cell in (raw_cell,out_cell):
+                cell.alignment = Alignment(horizontal="right",vertical="center",shrink_to_fit=True)
+                cell.number_format = "0.0#####"
+            rate_label,rate_address = amount_choices[grade_key]
+            labor_rows.append((rate_label,out_cell.column_letter,rate_address))
+        return {"label":name, "row":row, "has_values":True, "children":[], "labor_rows":labor_rows,"unit":"인·일"}
+
+    result.amount_entries = []
+    for row,name,data in groups:
+        if isinstance(data,list):
+            cell = sheet.cell(row,1,name)
+            cell.data_type = "s"
+            cell.alignment = Alignment(wrap_text=True,vertical="center")
+            set_font_style(cell,bold=True)
+            apply_solid_top(sheet,row,1,remark)
+            if len(name) > 26:
+                sheet.row_dimensions[row].height = max(sheet.row_dimensions[row].height or 0, 15 * math.ceil(len(name) / 24))
+            result.amount_entries.append({"label":name,"row":row,"has_values":False,
+                "children":[write_task(*item) for item in data]})
+        else:
+            result.amount_entries.append(write_task(row,name,data))
+
+    for column in range(2,remark):
+        letter = get_column_letter(column)
+        cell = sheet.cell(total_row,column,f"=SUM({letter}{data_start}:{letter}{total_row - 1})")
+        cell.number_format = "0.0#####"
+        cell.alignment = Alignment(horizontal="right",vertical="center",shrink_to_fit=True)
+    for row,note in enumerate(result.note_lines,total_row+1):
+        sheet.merge_cells(start_row=row,start_column=1,end_row=row,end_column=remark)
+        cell = sheet.cell(row,1,note)
+        cell.data_type = "s"
+        cell.alignment = Alignment(wrap_text=True,vertical="center")
+        sheet.row_dimensions[row].height = max(WORKLOAD_NOTE_HEIGHT, 14 * math.ceil(len(note) / 89))
+
+    apply_solid_bottom(sheet,header_row+1,1,remark)
+    apply_solid_vertical(sheet,header_row, total_row, adjusted_start-1, adjusted_start)
+    apply_solid_vertical(sheet,header_row, total_row, remark-1, remark)
+    apply_workload_print_borders(sheet,1,last_note_row,1,remark)
+    sheet.column_dimensions["A"].width = WORKLOAD_COLUMN_WIDTHS["A"]
+    for column in range(2,remark):
+        sheet.column_dimensions[get_column_letter(column)].width = WORKLOAD_COLUMN_WIDTHS["B"] + 0.75
+    sheet.column_dimensions[remark_letter].width = 12
+    sheet.column_dimensions[get_column_letter(remark+1)].width = 13
+    sheet.column_dimensions[get_column_letter(remark+2)].width = 3
+    sheet.print_area = f"A1:{remark_letter}{last_note_row}"
+    sheet.print_title_rows = f"{header_row}:{header_row+1}"
+    sheet.freeze_panes = f"B{data_start}"
+    sheet.sheet_view.view = "pageBreakPreview"
+    sheet.sheet_view.zoomScale = 100
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    return total_row, refs, amount_rates
+
+
+def configure_quantity_company_amount(sheet, workload_name, refs, amount_rates):
+    work = quote_sheet_ref(workload_name)
+    sheet["A5"].alignment = Alignment(wrap_text=True,vertical="center")
+    sheet.row_dimensions[5].height = 34
+    for offset in range(len(AMOUNT_RATE_LABELS)):
+        row = offset + 5
+        if offset < len(amount_rates):
+            label,key = amount_rates[offset]
+            sheet[f"O{row}"] = label
+            sheet[f"P{row}"] = "=" + work + refs["rate-" + key]
+        else:
+            sheet[f"O{row}"] = sheet[f"P{row}"] = None
+    for target,key in (("D8","overhead"),("D9","technical")):
+        sheet[target] = f"={work}{refs[key]}/100" if key in refs else 0
+    sheet["A11"] = " 라. 별도 직접경비"
+    sheet["C11"] = 1
+    sheet["D11"] = "식"
+    sheet["L11"] = f'=ROUND({work}{refs["direct-expenses"]},0)' if "direct-expenses" in refs else 0
+    sheet["F11"] = "=L11"
+    for address in ("F11","L11"):
+        sheet[address].number_format = "#,##0"
+    sheet[f"F{AMOUNT_FIRST_PAGE_TOTAL_ROW}"] = "=SUM(F6,F10,F11)"
+    sheet[f"F{AMOUNT_FIRST_PAGE_APPLY_ROW}"] = f"=F{AMOUNT_FIRST_PAGE_TOTAL_ROW}"
+    sheet[f"M{AMOUNT_FIRST_PAGE_APPLY_ROW}"] = "원 단위"
 
 
 def build_workbook(
@@ -2344,7 +2681,7 @@ def build_workbook(
         amount_name = make_numbered_sheet_name(workbook, sheet_index, base, "_금액")
         workload_name = make_numbered_sheet_name(workbook, sheet_index, base, "_작업량")
 
-        if result.quantity_plan:
+        if result.quantity_plan and not result.quantity_company_format:
             fill_quantity_sheet(workbook.create_sheet(amount_name), result)
             summary_sources.append({"sheet": amount_name, "title_cell": "A1", "amount_cell": "G2"})
             continue
@@ -2362,21 +2699,24 @@ def build_workbook(
         workload_sheet = workbook.copy_worksheet(workload_template)
         workload_sheet.title = workload_name
 
-        summary_row = fill_workload_sheet(
-            workload_sheet,
-            result,
-            area,
-            sheet_title=workload_name,
-            area_text=area_text,
-            base_area=base_area,
-            base_area_text=base_area_text,
-            exponent=exponent,
-            conversion_factor1=conversion_factor1,
-            conversion_factor2=conversion_factor2,
-            factor_override=factor_override,
-            factor_formula_override=factor_formula_override,
-            ratio=ratio,
-        )
+        if result.quantity_company_format:
+            summary_row, quantity_refs, quantity_rates = fill_quantity_company_workload(workload_sheet, result)
+        else:
+            summary_row = fill_workload_sheet(
+                workload_sheet,
+                result,
+                area,
+                sheet_title=workload_name,
+                area_text=area_text,
+                base_area=base_area,
+                base_area_text=base_area_text,
+                exponent=exponent,
+                conversion_factor1=conversion_factor1,
+                conversion_factor2=conversion_factor2,
+                factor_override=factor_override,
+                factor_formula_override=factor_formula_override,
+                ratio=ratio,
+            )
         update_amount_sheet(
             amount_sheet,
             old_workload_name=WORKLOAD_TEMPLATE_SHEET,
@@ -2388,6 +2728,8 @@ def build_workbook(
             labor_rates=result.labor_rates if result.labor_rates is not None else labor_rates,
             labor_rate_year=result.labor_rate_year or labor_rate_year,
         )
+        if result.quantity_company_format:
+            configure_quantity_company_amount(amount_sheet, workload_name, quantity_refs, quantity_rates)
         report(
             8 + round(((pdf_index + 1) / pdf_count) * 62),
             f"엑셀 시트 작성 중 ({pdf_index + 1}/{pdf_count}): {pdf_path.name}",

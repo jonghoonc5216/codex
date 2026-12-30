@@ -106,7 +106,9 @@ def prepared_result(path, section):
                 raise ValueError("수량 산정표의 원단위 또는 단가 연결을 확인해 주세요.")
         pages = section["pages"]
         return ExtractResult(path,len(pages),[],[", ".join(map(str,pages))+"쪽" if pages else section["title"]],
-                             section.get("notes") or [],[],[],quantity_plan=plan)
+                             section.get("notes") or [],[],[],quantity_plan=plan,
+                             coefficient_pages=section.get("factorPages", []),
+                             quantity_company_format=section.get("kind") in {"disaster", "traffic", "traffic-evaluation"})
 
     if "coefficients" not in section:
         source = section["source"]

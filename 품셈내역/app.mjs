@@ -52,7 +52,7 @@ function contentsError(message = '') {
 }
 
 function getWorker() {
-  worker ??= new Worker(new URL('./worker.js?v=factors1', import.meta.url));
+  worker ??= new Worker(new URL('./worker.js?v=company-estimate1', import.meta.url));
   return worker;
 }
 
@@ -819,7 +819,7 @@ function sectionFor(item, projectArea) {
     const notes = kind==='geotechnical' ? entry.notes : [
       '적용 노임단가 ' + laborLabels[category] + ' ' + laborYear[category] + '년',...entry.notes,
     ];
-    return {kind,title:entry.title,pages:entry.pages,notes,
+    return {kind,title:entry.title,pages:entry.pages,factorPages:entry.factorPages,notes,
       quantityPlan:{fields:plan.fields,rows:entry.resources,rounding:entry.rounding ?? 6}};
   }
   if (!entry.factors) throw calculationError(item,'saved');
